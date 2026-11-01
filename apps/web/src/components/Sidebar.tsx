@@ -232,9 +232,12 @@ import {
   shouldNavigateAfterThreadPark,
   sidebarListItemId,
   sidebarThreadKeyAtY,
+  isSidebarActiveSortTimeOrdered,
+  sortSidebarActiveThreads,
   useSnoozeWakeClock,
   threadShortcutContext,
   useThreadJumpHintsVisible,
+  type SidebarActiveThreadSortOrder,
   type SidebarListItem,
   type SidebarSection,
 } from "./Sidebar.logic";
@@ -294,6 +297,7 @@ import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrom
 import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
 import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
+import { SidebarThreadSortMenu, useSidebarThreadSortOrder } from "./sidebar/SidebarThreadSort";
 import { TooltipScrollDismissArea } from "./ui/tooltip";
 import {
   composerDraftHasUserContent,
@@ -415,6 +419,7 @@ interface SidebarThreadPartitionInput {
   readonly connectedEnvironmentIds: readonly EnvironmentId[];
   readonly optimisticDrop: SidebarOptimisticDrop | null;
   readonly workingShelfEnabled: boolean;
+  readonly threadSortOrder: SidebarActiveThreadSortOrder;
   /** Boring mode: folders list active threads by the user's latest message. */
   readonly sortActiveBySend: boolean;
   // Snooze wakes, the queued-turn grace and the Working shelf's exit grace depend
@@ -487,6 +492,10 @@ function useSidebarThreads(input: {
   // Folders already separate the work, so boring mode has no Working shelf.
   const workingShelfEnabled =
     useClientSettings((s) => s.sidebarWorkingShelfEnabled) && folderGroups === null;
+  const { threadSortOrder, selectThreadSortOrder } = useSidebarThreadSortOrder({
+    workingShelfEnabled,
+    groupedByFolder: folderGroups !== null,
+  });
   const inboxReturnsVersion = useSyncExternalStore(
     inboxReturns.subscribe,
     inboxReturns.getSnapshot,
@@ -533,6 +542,7 @@ function useSidebarThreads(input: {
     connectedEnvironmentIds,
     optimisticDrop,
     workingShelfEnabled,
+    threadSortOrder,
     sortActiveBySend: folderGroups !== null,
     clockKey: `${nowMinute}:${snoozeWakeClock}:${inboxReturnsVersion}`,
   });
@@ -618,6 +628,10 @@ function useSidebarThreads(input: {
   return {
     ...partition,
     threads,
+    workingShelfEnabled,
+    activeTimeOrdered: isSidebarActiveSortTimeOrdered(threadSortOrder),
+    threadSortOrder,
+    selectThreadSortOrder,
     searchableThreads: [
       ...pinnedThreads,
       ...activeThreads,
@@ -687,6 +701,7 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
     serverConfigs,
     optimisticDrop,
     workingShelfEnabled,
+    threadSortOrder,
     sortActiveBySend,
   } = input;
   const preciseNow = new Date().toISOString();
@@ -701,6 +716,8 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
     settlementEnvironmentIds: serverConfigs,
     workingShelfEnabled,
     sortActiveBySend,
+    sortActive: (active) =>
+      sortSidebarActiveThreads(active, threadSortOrder, inboxObservation.returnedAt),
     isWorking: inboxObservation.isWorking,
     inboxReturnAt: inboxObservation.returnedAt,
     overrideThread:
@@ -1398,6 +1415,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   );
 
   const {
+    workingShelfEnabled,
+    activeTimeOrdered,
+    threadSortOrder,
+    selectThreadSortOrder,
     pinnedThreads,
     draggableThreadKeys,
     activeThreads,
@@ -2383,6 +2404,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const target = resolveSidebarDropTarget(sidebarListItems, activeKey, overId);
     if (target === null) return null;
     const outline = groupOutlines.get(activeKey);
+    // Fork: a time order places Active rows itself, so a drag can't reorder them.
+    const dragSection = outline?.section ?? sectionByThreadKey.get(activeKey);
+    if (activeTimeOrdered && target.section === "active" && dragSection === "active") return null;
     if (outline) {
       const pinned = target.section === "pinned";
       const order = pinned ? target.pinnedOrder : target.activeOrder;
@@ -3505,6 +3529,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           <SidebarGroup className="z-[1]">
             <SidebarThreadHeader
               hasProjects={projectGroups.length > 0}
+              threadSort={
+                boringSidebarEnabled ? null : (
+                  <SidebarThreadSortMenu
+                    threadSortOrder={threadSortOrder}
+                    workingShelfEnabled={workingShelfEnabled}
+                    onSelect={selectThreadSortOrder}
+                  />
+                )
+              }
               projectScope={
                 <Combobox
                   items={projectScopeItems}

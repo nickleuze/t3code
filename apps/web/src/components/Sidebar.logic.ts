@@ -3,7 +3,9 @@ import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environ
 import {
   resolveThreadConnectionStatus,
   resolveThreadWorkingStartedAt,
+  type EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/models";
+import { sortInboxThreadsByReturn } from "@t3tools/client-runtime/state/thread-inbox";
 import { isShownUnderParent } from "@t3tools/client-runtime/state/threads";
 import {
   filterVisibleThreadListThreads,
@@ -44,6 +46,7 @@ import {
   getThreadSortTimestamp,
   pinOrderKeyBetween,
   planPinnedReorder,
+  sortActiveThreadsByOrderKey,
   sortThreads,
   toSortableTimestamp,
   type ThreadSortInput,
@@ -1148,6 +1151,42 @@ export type SidebarV2TopStatusKind =
   | "working";
 
 export { pinOrderKeyBetween };
+
+export type SidebarActiveThreadSortOrder =
+  | SidebarThreadSortOrder
+  | "manual"
+  | "returned"
+  | "activity";
+
+/** Fork: orders that place Active rows by time, so dragging can't reorder them. */
+export function isSidebarActiveSortTimeOrdered(order: SidebarActiveThreadSortOrder): boolean {
+  return order !== "manual" && order !== "returned";
+}
+
+export function sortSidebarActiveThreads(
+  threads: readonly EnvironmentThreadShell[],
+  order: SidebarActiveThreadSortOrder,
+  returnedAt: (thread: EnvironmentThreadShell) => number | undefined,
+): EnvironmentThreadShell[] {
+  switch (order) {
+    case "manual":
+      return sortActiveThreadsByOrderKey(threads);
+    case "returned":
+      return sortInboxThreadsByReturn(threads, returnedAt);
+    case "activity":
+      return sortInboxThreadsByReturn(
+        threads,
+        (thread) =>
+          toSortableTimestamp(
+            (thread.latestUserAuthoredMessageAt === undefined
+              ? thread.latestUserMessageAt
+              : thread.latestUserAuthoredMessageAt) ?? undefined,
+          ) ?? undefined,
+      );
+    default:
+      return sortThreads(threads, order);
+  }
+}
 export { sortPinnedThreadsByOrderKey as sortPinnedThreadsForSidebar } from "@t3tools/client-runtime/state/thread-sort";
 
 export function pullRequestMatchesSearchQuery(
