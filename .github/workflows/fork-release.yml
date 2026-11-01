@@ -1,0 +1,346 @@
+name: Fork release
+
+# Builds the macOS arm64 and Windows x64 desktop apps from every push to the
+# fork's nick/patches and publishes both in one GitHub release. Installed builds
+# update through the app's built-in updater, which reads this repository's
+# latest release. macOS builds are signed with the Developer ID and notarized;
+# Windows builds are unsigned (SmartScreen asks once).
+#
+# The macOS build runs on Nick's Mac mini (self-hosted runner labelled
+# t3-fork-mac), because GitHub's hosted arm64 Macs often never pick the job up.
+# If the Mini is offline, the job waits for it.
+#
+# A manual dispatch from another branch builds both apps without publishing.
+# Pushes that change only workflows or docs publish nothing; dispatch to rebuild.
+
+on:
+  push:
+    branches: [nick/patches]
+    paths-ignore: [".github/**", "docs/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: fork-release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  T3CODE_DESKTOP_UPDATE_REPOSITORY: ${{ github.repository }}
+  T3CODE_CLERK_PUBLISHABLE_KEY: ${{ vars.T3CODE_CLERK_PUBLISHABLE_KEY }}
+  T3CODE_CLERK_JWT_TEMPLATE: ${{ vars.T3CODE_CLERK_JWT_TEMPLATE }}
+  T3CODE_CLERK_CLI_OAUTH_CLIENT_ID: ${{ vars.T3CODE_CLERK_CLI_OAUTH_CLIENT_ID }}
+  T3CODE_RELAY_URL: ${{ vars.T3CODE_RELAY_URL }}
+
+jobs:
+  build_mac:
+    if: github.repository == 'nickleuze/t3code'
+    name: Build macOS arm64
+    runs-on: [self-hosted, macOS, ARM64, t3-fork-mac]
+    timeout-minutes: 90
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          sparse-checkout: |
+            /*
+            !/.repos/
+          sparse-checkout-cone-mode: false
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
+        with:
+          targets: aarch64-apple-darwin
+
+      - name: Setup Vite+
+        uses: voidzero-dev/setup-vp@v1
+        with:
+          node-version-file: package.json
+          cache: true
+          run-install: true
+
+      - name: Ensure Electron runtime is installed
+        run: vp run --filter @t3tools/desktop ensure:electron
+
+      # Named after the upstream release the patches sit on; package.json lags
+      # upstream's tags. The run number keeps every build above the last.
+      - name: Resolve version
+        id: version
+        run: |
+          while read -r tag commit; do
+            if git merge-base --is-ancestor "$commit" HEAD 2>/dev/null; then base="${tag#v}"; break; fi
+          done < <(.github/scripts/fork-upstream-tags.sh)
+          test -n "${base:-}"
+          # "nick" sorts below "nightly", so a build on a stable release would never
+          # update one on that version's nightly; "stable-nick" sorts above it.
+          case "$base" in *-*) suffix=nick ;; *) suffix=stable-nick ;; esac
+          echo "version=${base}-${suffix}.${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+
+      - name: Align package versions to release version
+        run: node scripts/update-release-package-versions.ts "${{ steps.version.outputs.version }}"
+
+      # Packaging stages the app, zip and dmg in TMPDIR, several GB the Mini's
+      # internal disk often lacks; its external disk has room.
+      - name: Stage the build on the external disk
+        run: |
+          external=/Volumes/m4-mini-external
+          stage="$external/actions-tmp/t3code-release-${GITHUB_RUN_ID}"
+          # An unanswered macOS removable-volume prompt blocks mkdir; give up after 30 s.
+          if [ -d "$external" ] && perl -e 'alarm 30; exec @ARGV' mkdir -p "$stage"; then
+            echo "TMPDIR=$stage" >> "$GITHUB_ENV"
+          else
+            echo "::warning::$external is not mounted or not accessible; staging on the internal disk."
+          fi
+
+      - name: Build, sign and notarize
+        env:
+          T3CODE_DESKTOP_VERSION: ${{ steps.version.outputs.version }}
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+          MACOS_PROVISIONING_PROFILE: ${{ secrets.MACOS_PROVISIONING_PROFILE }}
+        run: |
+          for name in T3CODE_CLERK_PUBLISHABLE_KEY T3CODE_CLERK_JWT_TEMPLATE T3CODE_CLERK_CLI_OAUTH_CLIENT_ID T3CODE_RELAY_URL \
+            CSC_LINK CSC_KEY_PASSWORD APPLE_API_KEY APPLE_API_KEY_ID APPLE_API_ISSUER APPLE_TEAM_ID MACOS_PROVISIONING_PROFILE; do
+            if [ -z "${!name}" ]; then
+              echo "Repository secret or variable $name is not set." >&2
+              exit 1
+            fi
+          done
+          key_path="$RUNNER_TEMP/AuthKey_${APPLE_API_KEY_ID}.p8"
+          printf '%s' "$APPLE_API_KEY" > "$key_path"
+          profile_path="$RUNNER_TEMP/t3code.provisionprofile"
+          printf '%s' "$MACOS_PROVISIONING_PROFILE" | base64 -D > "$profile_path"
+          APPLE_API_KEY="$key_path" \
+          T3CODE_APPLE_TEAM_ID="$APPLE_TEAM_ID" \
+          T3CODE_MACOS_PROVISIONING_PROFILE="$profile_path" \
+          PATH="$PWD/node_modules/.bin:$PATH" \
+            node scripts/build-desktop-artifact.ts --platform mac --target dmg --arch arm64 --signed
+          rm -f "$key_path" "$profile_path"
+
+      - name: Verify the build
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          app_name="$(node -p "require('./apps/desktop/package.json').productName").app"
+          check="$RUNNER_TEMP/check"
+          ditto -x -k "release/T3-Code-${VERSION}-arm64.zip" "$check"
+          app="$check/$app_name"
+          test "$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")" = com.nickleuze.t3code
+          codesign --verify --deep --strict "$app"
+          spctl -a -t exec -vv "$app"
+          feed="$(cat "$app/Contents/Resources/app-update.yml")"
+          if ! grep -qx "owner: ${GITHUB_REPOSITORY%/*}" <<<"$feed" || ! grep -qx "repo: ${GITHUB_REPOSITORY#*/}" <<<"$feed"; then
+            echo "Build does not update from ${GITHUB_REPOSITORY}:" >&2
+            echo "$feed" >&2
+            exit 1
+          fi
+          grep -q "T3-Code-${VERSION}-arm64.zip" release/latest-mac.yml
+
+      - name: Upload build
+        uses: actions/upload-artifact@v7
+        with:
+          name: fork-mac-arm64
+          path: |
+            release/T3-Code-${{ steps.version.outputs.version }}-arm64.zip
+            release/T3-Code-${{ steps.version.outputs.version }}-arm64.zip.blockmap
+            release/T3-Code-${{ steps.version.outputs.version }}-arm64.dmg
+            release/latest-mac.yml
+          if-no-files-found: error
+          retention-days: 3
+
+      # The Mini's disk is shared with Nick's own work; don't keep a built checkout between runs.
+      - name: Clean the checkout
+        if: always()
+        run: |
+          git clean -ffdxq
+          rm -rf "/Volumes/m4-mini-external/actions-tmp/t3code-release-${GITHUB_RUN_ID}"
+
+  build_windows:
+    if: github.repository == 'nickleuze/t3code'
+    name: Build Windows x64
+    runs-on: windows-2025
+    timeout-minutes: 75
+    defaults:
+      run:
+        shell: bash
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          sparse-checkout: |
+            /*
+            !/.repos/
+          sparse-checkout-cone-mode: false
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      # The resource monitor is built with Spectre-mitigated MSVC libraries,
+      # which the runner image does not include (as in release-desktop.yml).
+      - name: Install Spectre-mitigated MSVC libs
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $installPath = & $vswhere -products * -latest -property installationPath
+          $setupExe = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\setup.exe"
+          $proc = Start-Process -FilePath $setupExe `
+            -ArgumentList "modify", "--installPath", "`"$installPath`"", "--add", `
+            "Microsoft.VisualStudio.Component.VC.Runtimes.x86.x64.Spectre", "--quiet", "--norestart" `
+            -Wait -PassThru -NoNewWindow
+          if ($null -eq $proc -or $proc.ExitCode -ne 0) {
+            $code = if ($null -ne $proc) { $proc.ExitCode } else { 1 }
+            Write-Error "Visual Studio Installer failed with exit code $code"
+            exit $code
+          }
+
+      - name: Setup Vite+
+        uses: voidzero-dev/setup-vp@v1
+        with:
+          node-version-file: package.json
+          cache: false
+          run-install: true
+
+      - name: Ensure Electron runtime is installed
+        run: vp run --filter @t3tools/desktop ensure:electron
+
+      - name: Resolve version
+        id: version
+        run: |
+          while read -r tag commit; do
+            if git merge-base --is-ancestor "$commit" HEAD 2>/dev/null; then base="${tag#v}"; break; fi
+          done < <(.github/scripts/fork-upstream-tags.sh)
+          test -n "${base:-}"
+          # "nick" sorts below "nightly", so a build on a stable release would never
+          # update one on that version's nightly; "stable-nick" sorts above it.
+          case "$base" in *-*) suffix=nick ;; *) suffix=stable-nick ;; esac
+          echo "version=${base}-${suffix}.${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+
+      - name: Align package versions to release version
+        run: node scripts/update-release-package-versions.ts "${{ steps.version.outputs.version }}"
+
+      # Without the WSL runtime, so agents run natively on Windows.
+      - name: Build
+        id: build
+        env:
+          T3CODE_DESKTOP_VERSION: ${{ steps.version.outputs.version }}
+          T3CODE_DESKTOP_KEEP_STAGE: "1"
+        run: |
+          for name in T3CODE_CLERK_PUBLISHABLE_KEY T3CODE_CLERK_JWT_TEMPLATE T3CODE_CLERK_CLI_OAUTH_CLIENT_ID T3CODE_RELAY_URL; do
+            if [ -z "${!name}" ]; then
+              echo "Repository variable $name is not set." >&2
+              exit 1
+            fi
+          done
+          PATH="$PWD/node_modules/.bin:$PATH" \
+            node scripts/build-desktop-artifact.ts --platform win --target nsis --arch x64
+
+      # Upstream caps the Windows payload at 80 files; list them when the build fails.
+      - name: List the Windows payload
+        if: failure() && steps.build.outcome == 'failure'
+        run: find "$(cygpath -u "$RUNNER_TEMP")" "$(cygpath -u "$TEMP")" -type d -name '*-unpacked' -prune -exec find {} -type f \; 2>/dev/null | sort
+
+      - name: Upload build
+        uses: actions/upload-artifact@v7
+        with:
+          name: fork-win-x64
+          path: |
+            release/T3-Code-${{ steps.version.outputs.version }}-x64.exe
+            release/T3-Code-${{ steps.version.outputs.version }}-x64.exe.blockmap
+            release/latest.yml
+          if-no-files-found: error
+          retention-days: 3
+
+  # Both apps ship in one release or not at all.
+  release:
+    needs: [build_mac, build_windows]
+    if: github.repository == 'nickleuze/t3code' && github.ref == 'refs/heads/nick/patches'
+    name: Publish release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Download builds
+        uses: actions/download-artifact@v8
+        with:
+          pattern: fork-*
+          path: release
+          merge-multiple: true
+
+      # The update popover reads this body: upstream's nightly highlights since the last fork release.
+      - name: Write release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build_mac.outputs.version }}
+        run: |
+          base="${VERSION%-nick.*}"
+          base="${base%-stable}"
+          previous="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 1 --json tagName -q '.[0].tagName')"
+          previous="${previous#fork-}"
+          previous="${previous#v}"
+          previous_base="${previous%-nick.*}"
+          previous_base="${previous_base%-stable}"
+          # Release dates, not build numbers: a stable base tag has no build number.
+          since="$(gh release view "v${previous_base}" --repo pingdotgg/t3code --json publishedAt -q .publishedAt)"
+          until="$(gh release view "v${base}" --repo pingdotgg/t3code --json publishedAt -q .publishedAt)"
+          changes="$(gh api "repos/pingdotgg/t3code/compare/v${previous_base}...v${base}" -q .total_commits 2>/dev/null || true)"
+          highlights="$RUNNER_TEMP/highlights.md"
+          : > "$highlights"
+          more=0
+          for tag in $(gh release list --repo pingdotgg/t3code --limit 100 --json tagName,publishedAt -q '.[] | .publishedAt + " " + .tagName' |
+            awk -v lo="$since" -v hi="$until" '$2 ~ /^v[0-9.]+-nightly\.[0-9]{8}\.[0-9]+$/ && $1 > lo && $1 <= hi { print $2 }'); do
+            summary="$(gh release view "$tag" --repo pingdotgg/t3code --json body -q .body | sed '/<details>/,$d')"
+            # Number each highlight by its rank in its own release notes.
+            grep -E '^- \*\*' <<<"$summary" | awk '{ print NR "\t" $0 }' >> "$highlights" || true
+            n="$(sed -nE 's/^### Plus ([0-9]+) more.*/\1/p' <<<"$summary" | head -1)"
+            more=$((more + ${n:-0}))
+          done
+          # Up to 12, ranked across releases: every release's first highlight, then every second one.
+          sort -s -n -k1,1 "$highlights" | cut -f2- | awk '!seen[$0]++' > "$highlights.all"
+          head -n 12 "$highlights.all" > "$highlights"
+          more=$((more + $(wc -l < "$highlights.all") - $(wc -l < "$highlights")))
+          {
+            if [ "$previous_base" = "$base" ]; then
+              printf '**v%s** · No upstream changes since %s\n\nRebuilt with fork changes only.\n' "$VERSION" "${previous##*-}"
+            else
+              printf '**v%s** · %s upstream changes since %s\n\n' "$VERSION" "${changes:-New}" "${previous##*-}"
+              cat "$highlights"
+              if [ "$more" -gt 0 ]; then printf '\n### Plus %s more bug fixes and performance improvements.\n' "$more"; fi
+            fi
+            printf '\n<details>\n<summary>Full changelog</summary>\n\n'
+            if [ "$previous_base" != "$base" ]; then
+              printf 'Upstream: https://github.com/pingdotgg/t3code/compare/v%s...v%s\n\n' "$previous_base" "$base"
+            fi
+            printf 'Built from %s on nick/patches. macOS: signed and notarized. Windows: unsigned, so SmartScreen asks once.\n\n</details>\n' "$GITHUB_SHA"
+          } > "$RUNNER_TEMP/notes.md"
+          cat "$RUNNER_TEMP/notes.md"
+
+      # A v tag is semver, which the updater needs to list every release since the installed one.
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build_mac.outputs.version }}
+          WINDOWS_VERSION: ${{ needs.build_windows.outputs.version }}
+        run: |
+          test "$VERSION" = "$WINDOWS_VERSION"
+          cd release
+          sha256sum T3-Code-* > SHA256SUMS
+          gh release create "v${VERSION}" ./* \
+            --repo "${GITHUB_REPOSITORY}" \
+            --target "${GITHUB_SHA}" \
+            --title "Fork ${VERSION}" \
+            --notes-file "$RUNNER_TEMP/notes.md" \
+            --latest
