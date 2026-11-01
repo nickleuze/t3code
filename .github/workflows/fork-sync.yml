@@ -1,0 +1,254 @@
+name: Fork sync
+
+# Once a day, moves nick/patches onto upstream's newest nightly (or stable)
+# release. The Mini's LaunchAgent com.nickleuze.t3code-fork-sync dispatches it at
+# 08:00 Berlin time; GitHub's own schedule ran hours late or not at all. The push uses a deploy key, so it starts Fork release (pushes made
+# with GITHUB_TOKEN start nothing, and it cannot push upstream's workflow
+# changes).
+#
+# Runs on Nick's Mac mini (self-hosted runner t3-fork-mac). When the patches
+# conflict, OpenCode resolves the rebase with the OpenCode Go key from the
+# Mini's 1Password AGENTS vault (op:// reference in the FORK_SYNC_OPENCODE_KEY_REF
+# variable). The model is DeepSeek V4 Pro unless FORK_SYNC_MODEL says otherwise.
+# When the rebased patches don't typecheck, OpenCode gets the errors and its fixes
+# are folded into the patches that own the changed lines.
+# Every rebase, clean or resolved, is pushed only when it finished with every
+# patch, no conflict markers remain, the repo typechecks and the tests beside the
+# patched files pass (a test that fails on upstream too doesn't count). Otherwise
+# nothing is published: the run fails once and leaves a nick/sync-conflict/<tag>
+# branch, which keeps later runs quiet until the patches are rebased by hand.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fork-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.repository == 'nickleuze/t3code'
+    name: Rebase onto upstream
+    runs-on: [self-hosted, macOS, ARM64, t3-fork-mac]
+    # Resolving conflicts and then type errors can each take OpenCode up to 30 minutes.
+    timeout-minutes: 120
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          ref: nick/patches
+          fetch-depth: 0
+          ssh-key: ${{ secrets.FORK_SYNC_DEPLOY_KEY }}
+
+      - name: Rebase
+        id: rebase
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # The runner keeps .git between runs; drop a rebase a failed run left behind.
+          git rebase --quit 2>/dev/null || true
+          # Merges the measured byte counts by arithmetic; OpenCode can't measure them.
+          # Copied, because the rebase starts from upstream's tree, which lacks the script.
+          cp .github/scripts/fork-merge-budget.sh "$RUNNER_TEMP/"
+          git config merge.fork-budget.driver "'$RUNNER_TEMP/fork-merge-budget.sh' %O %A %B"
+          mkdir -p .git/info
+          echo "apps/server/src/provider/agentContextBudget.json merge=fork-budget" > .git/info/attributes
+
+          read -r latest latest_commit < <(.github/scripts/fork-upstream-tags.sh)
+          marker="nick/sync-conflict/${latest}"
+          if git merge-base --is-ancestor "$latest_commit" HEAD 2>/dev/null; then
+            echo "nick/patches already includes upstream ${latest}."
+            for stale in $(git for-each-ref --format='%(refname:lstrip=3)' 'refs/remotes/origin/nick/sync-conflict/'); do
+              git push origin --delete "$stale"
+            done
+            exit 0
+          fi
+          if git ls-remote --exit-code --heads origin "$marker" >/dev/null; then
+            echo "The conflict with ${latest} is already reported; rebase nick/patches by hand."
+            exit 0
+          fi
+
+          git fetch --no-tags https://github.com/pingdotgg/t3code.git "+refs/tags/${latest}:refs/tags/${latest}"
+          base_commit="$(git merge-base HEAD "$latest_commit")"
+          {
+            echo "latest=${latest}"
+            echo "latest_commit=${latest_commit}"
+            echo "marker=${marker}"
+            echo "head=$(git rev-parse HEAD)"
+            echo "patches=$(git rev-list --count "${base_commit}..HEAD")"
+          } >> "$GITHUB_OUTPUT"
+          echo "Rebasing $(git rev-list --count "${base_commit}..HEAD") patches onto ${latest}."
+          if git rebase --onto "$latest_commit" "$base_commit"; then
+            echo "result=clean" >> "$GITHUB_OUTPUT"
+          else
+            echo "result=conflict" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Setup Vite+
+        if: steps.rebase.outputs.result != ''
+        uses: voidzero-dev/setup-vp@v1
+        with:
+          node-version-file: package.json
+          cache: true
+          run-install: false
+
+      - name: Resolve conflicts with OpenCode
+        id: resolve
+        if: steps.rebase.outputs.result == 'conflict'
+        continue-on-error: true
+        env:
+          KEY_REF: ${{ vars.FORK_SYNC_OPENCODE_KEY_REF }}
+          MODEL: ${{ vars.FORK_SYNC_MODEL || 'opencode-go/deepseek-v4-pro' }}
+          PATCHES: ${{ steps.rebase.outputs.patches }}
+          GIT_EDITOR: "true"
+          # Anything left at "ask" would stall a run nobody is watching.
+          OPENCODE_CONFIG_CONTENT: |
+            {
+              "provider": { "opencode-go": { "options": { "apiKey": "{env:OPENCODE_GO_API_KEY}" } } },
+              "permission": {
+                "edit": "allow",
+                "bash": {
+                  "*": "deny",
+                  "git status": "allow", "git status *": "allow",
+                  "git diff": "allow", "git diff *": "allow",
+                  "git log": "allow", "git log *": "allow",
+                  "git show": "allow", "git show *": "allow",
+                  "git ls-files": "allow", "git ls-files *": "allow",
+                  "git rev-parse *": "allow"
+                },
+                "webfetch": "deny", "websearch": "deny", "external_directory": "deny",
+                "question": "deny", "doom_loop": "deny", "skill": "deny", "task": "deny"
+              }
+            }
+          PROMPT: |
+            You are in a checkout of nickleuze/t3code, a personal fork of T3 Code. A rebase of the fork's patches onto upstream ${{ steps.rebase.outputs.latest }} stopped on a conflict while applying one patch.
+
+            Resolve the conflicted files (git status lists them). For each conflict, keep upstream's change and the patch's intent: read the patch being applied (git show REBASE_HEAD) and the upstream commits that touched the same lines, then combine them. Also update any new upstream code the patch would have had to change. Change nothing the conflict does not require. Do not stage, commit or run git rebase; the workflow does that. End with a short summary of each conflict and how you resolved it.
+        # The workflow stages the files that were in conflict, plus OpenCode's edits
+        # to other tracked files, and advances the rebase, calling OpenCode once
+        # per patch that stops.
+        run: |
+          test -n "$KEY_REF" || { echo "The FORK_SYNC_OPENCODE_KEY_REF variable is not set."; exit 1; }
+          # An empty data dir, so OpenCode can't fall back to a key saved in its auth.json.
+          # --standalone: OpenCode 2's shared background service ignores this env and the injected key.
+          export XDG_DATA_HOME="$RUNNER_TEMP/opencode-data"
+          # At most one call per patch: each pass either advances the rebase or exits.
+          for attempt in $(seq 1 "$PATCHES"); do
+            conflicted="$(git diff --name-only --diff-filter=U)"
+            rm -rf "$XDG_DATA_HOME" && mkdir -p "$XDG_DATA_HOME"
+            "$HOME/.local/bin/scoped-secrets" run --timeout 1800 -e "OPENCODE_GO_API_KEY=$KEY_REF" -- \
+              /opt/homebrew/bin/opencode run --standalone -m "$MODEL" "$PROMPT" </dev/null
+            while IFS= read -r file; do
+              if [ -f "$file" ] && grep -qE '^(<<<<<<<|>>>>>>>)( |$)' "$file"; then
+                echo "Conflict markers remain in $file."; exit 1
+              fi
+              git add -A -- "$file"
+            done <<<"$conflicted"
+            git add -u
+            test -z "$(git diff --name-only --diff-filter=U)"
+            if git rebase --continue; then exit 0; fi
+            test -n "$(git diff --name-only --diff-filter=U)"
+          done
+          exit 1
+
+      - name: Typecheck the rebase
+        id: typecheck
+        if: steps.rebase.outputs.result == 'clean' || (steps.rebase.outputs.result == 'conflict' && steps.resolve.outcome == 'success')
+        run: |
+          vp install
+          if vp run typecheck > "$RUNNER_TEMP/typecheck.log" 2>&1; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            # Each error with its detail lines, up to a blank line or the next diagnostic.
+            awk '/ (error|warning|suggestion|message) TS[0-9]+/ { show = /error TS[0-9]+/ } show { print } /^[[:space:]]*$/ { show = 0 }' \
+              "$RUNNER_TEMP/typecheck.log" | tee "$RUNNER_TEMP/type-errors.txt"
+          fi
+
+      # The patches rebased cleanly or by conflict, but new upstream code they now meet
+      # doesn't compile with them; OpenCode fixes it, the fixes join their patches.
+      - name: Fix type errors with OpenCode
+        if: steps.typecheck.outputs.ok == 'false'
+        continue-on-error: true
+        env:
+          KEY_REF: ${{ vars.FORK_SYNC_OPENCODE_KEY_REF }}
+          MODEL: ${{ vars.FORK_SYNC_MODEL || 'opencode-go/deepseek-v4-pro' }}
+          LATEST: ${{ steps.rebase.outputs.latest }}
+          LATEST_COMMIT: ${{ steps.rebase.outputs.latest_commit }}
+          OPENCODE_CONFIG_CONTENT: |
+            {
+              "provider": { "opencode-go": { "options": { "apiKey": "{env:OPENCODE_GO_API_KEY}" } } },
+              "permission": {
+                "edit": "allow",
+                "bash": {
+                  "*": "deny",
+                  "git status": "allow", "git status *": "allow",
+                  "git diff": "allow", "git diff *": "allow",
+                  "git log": "allow", "git log *": "allow",
+                  "git show": "allow", "git show *": "allow",
+                  "git blame *": "allow",
+                  "vp run typecheck": "allow"
+                },
+                "webfetch": "deny", "websearch": "deny", "external_directory": "deny",
+                "question": "deny", "doom_loop": "deny", "skill": "deny", "task": "deny"
+              }
+            }
+        run: |
+          test -s "$RUNNER_TEMP/type-errors.txt"
+          export XDG_DATA_HOME="$RUNNER_TEMP/opencode-data"
+          rm -rf "$XDG_DATA_HOME" && mkdir -p "$XDG_DATA_HOME"
+          prompt="You are in a checkout of nickleuze/t3code, a personal fork of T3 Code. Its patches (git log ${LATEST_COMMIT}..HEAD) were just rebased onto upstream ${LATEST}, and the result no longer typechecks:
+
+          $(head -c 12000 "$RUNNER_TEMP/type-errors.txt")
+
+          Fix these errors with the smallest change that keeps both upstream's change and the patch's intent: read the patch that added the failing code (git log -p ${LATEST_COMMIT}..HEAD -- <file>) and the upstream code it now meets. Usually new upstream code needs a field or case the patch added, or the patch must follow an upstream rename. Paths are relative to the package that reported them; find a file with git ls-files. Do not stage or commit. Run vp run typecheck when done and fix what is left. End with one line per error and how you fixed it."
+          "$HOME/.local/bin/scoped-secrets" run --timeout 1800 -e "OPENCODE_GO_API_KEY=$KEY_REF" -- \
+            /opt/homebrew/bin/opencode run --standalone -m "$MODEL" "$prompt" </dev/null
+          git status --short
+          python3 .github/scripts/fork-fixup-by-blame.py "$LATEST_COMMIT"
+
+      - name: Check the rebase
+        id: check
+        if: steps.rebase.outputs.result == 'clean' || (steps.rebase.outputs.result == 'conflict' && steps.resolve.outcome == 'success')
+        continue-on-error: true
+        env:
+          LATEST_COMMIT: ${{ steps.rebase.outputs.latest_commit }}
+          PATCHES: ${{ steps.rebase.outputs.patches }}
+        run: |
+          test ! -d "$(git rev-parse --git-path rebase-merge)"
+          test ! -d "$(git rev-parse --git-path rebase-apply)"
+          test -z "$(git status --porcelain --untracked-files=no)"
+          git merge-base --is-ancestor "$LATEST_COMMIT" HEAD
+          test "$(git rev-list --count "${LATEST_COMMIT}..HEAD")" = "$PATCHES"
+          if git diff "${LATEST_COMMIT}..HEAD" | grep -qE '^\+(<<<<<<<|>>>>>>>)( |$)'; then
+            echo "Conflict markers remain."; exit 1
+          fi
+          git log --stat "${LATEST_COMMIT}..HEAD"
+          vp install
+          vp run typecheck
+          .github/scripts/fork-check-tests.sh "$LATEST_COMMIT"
+
+      - name: Push
+        if: steps.check.outcome == 'success'
+        env:
+          HEAD_BEFORE: ${{ steps.rebase.outputs.head }}
+        run: git push --force-with-lease="nick/patches:${HEAD_BEFORE}" origin HEAD:nick/patches
+
+      - name: Report the conflict
+        if: steps.rebase.outputs.result != '' && steps.check.outcome != 'success'
+        env:
+          LATEST: ${{ steps.rebase.outputs.latest }}
+          LATEST_COMMIT: ${{ steps.rebase.outputs.latest_commit }}
+          MARKER: ${{ steps.rebase.outputs.marker }}
+        run: |
+          git push origin "${LATEST_COMMIT}:refs/heads/${MARKER}"
+          echo "::error::nick/patches does not rebase onto ${LATEST} cleanly, or the rebase failed its check. Nothing was published."
+          exit 1
+
+      # The Mini's disk is shared with Nick's own work; don't keep a built checkout between runs.
+      - name: Clean the checkout
+        if: always()
+        run: git clean -ffdxq
