@@ -547,6 +547,11 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.sidebarWorkingShelfEnabled !== DEFAULT_UNIFIED_SETTINGS.sidebarWorkingShelfEnabled
       ? [gt("Working section")]
       : []),
+    ...(settings.sidebarSortActiveByActivity !==
+      DEFAULT_UNIFIED_SETTINGS.sidebarSortActiveByActivity ||
+    settings.sidebarFlatThreadSortOrder != null
+      ? ["Sort by activity"]
+      : []),
     ...(settings.sidebarAutoSettleAfterDays !== DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleAfterDays
       ? [gt("Auto-settle inactive threads")]
       : []),
@@ -739,6 +744,8 @@ export function useSettingsRestore(onRestored?: () => void) {
       sidebarProjectGroupingMode: DEFAULT_UNIFIED_SETTINGS.sidebarProjectGroupingMode,
       sidebarProjectSortOrder: DEFAULT_UNIFIED_SETTINGS.sidebarProjectSortOrder,
       sidebarWorkingShelfEnabled: DEFAULT_UNIFIED_SETTINGS.sidebarWorkingShelfEnabled,
+      sidebarSortActiveByActivity: DEFAULT_UNIFIED_SETTINGS.sidebarSortActiveByActivity,
+      sidebarFlatThreadSortOrder: null,
       sidebarAutoSettleAfterDays: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleAfterDays,
       sidebarAutoSettleKeepPullRequests: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleKeepPullRequests,
       sidebarAutoSettleOnMerge: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleOnMerge,
@@ -982,6 +989,40 @@ export function GeneralSettingsPanel() {
                 updateSettings({ sidebarWorkingShelfEnabled: Boolean(checked) })
               }
               aria-label={gt("Working section")}
+            />
+          }
+        />
+        <SettingsRow
+          {...setting("sort-by-activity")}
+          description={gt(
+            "When the Working section is off, order the inbox by your latest message or a finished turn. More orders are available from the sidebar’s Sort threads menu.",
+          )}
+          resetAction={
+            settings.sidebarSortActiveByActivity !==
+              DEFAULT_UNIFIED_SETTINGS.sidebarSortActiveByActivity ||
+            settings.sidebarFlatThreadSortOrder != null ? (
+              <SettingResetButton
+                ariaLabel={gt("Reset sort by activity to default")}
+                onClick={() =>
+                  updateSettings({
+                    sidebarSortActiveByActivity:
+                      DEFAULT_UNIFIED_SETTINGS.sidebarSortActiveByActivity,
+                    sidebarFlatThreadSortOrder: null,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              checked={settings.sidebarSortActiveByActivity}
+              onCheckedChange={(checked) =>
+                updateSettings({
+                  sidebarSortActiveByActivity: Boolean(checked),
+                  sidebarFlatThreadSortOrder: null,
+                })
+              }
+              aria-label={gt("Sort by activity")}
             />
           }
         />
