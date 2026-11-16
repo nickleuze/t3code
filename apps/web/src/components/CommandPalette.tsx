@@ -71,6 +71,7 @@ import {
   FileSearchIcon,
   FolderGit2Icon,
   FolderIcon,
+  FolderOpenIcon,
   FolderPlusIcon,
   MessageSquareDashedIcon,
   LinkIcon,
@@ -151,6 +152,8 @@ import {
   useDelegatedUnderParent,
   useHiddenThreadKeys,
   useEnvironmentThreadRefs,
+  readProject,
+  useProject,
   useProjects,
   useServerConfigs,
   useVisibleThreadShells,
@@ -164,8 +167,10 @@ import {
 } from "../lib/chatThreadActions";
 import {
   appendBrowsePathSegment,
+  ensureBrowseDirectoryPath,
   findProjectByPath,
   getBrowseDirectoryPath,
+  getBrowseParentPath,
   hasTrailingPathSeparator,
   inferProjectTitleFromPath,
   isExplicitRelativeProjectPath,
@@ -328,10 +333,21 @@ function openIntentView(
         addonIcon: <PaletteIcon className={ADDON_ICON_CLASS} />,
         groups: [{ value: "themes", label: resolve(msg("Change theme")), items: [] }],
       };
+    case "change-project-folder":
+      return changeProjectFolderView(readProject(intent.projectRef)?.workspaceRoot ?? "~/");
     case "search":
     case undefined:
       return null;
   }
+}
+
+// Starts beside the old folder, where a renamed folder usually is.
+function changeProjectFolderView(workspaceRoot: string): CommandPaletteView {
+  return {
+    addonIcon: <FolderOpenIcon className={ADDON_ICON_CLASS} />,
+    groups: [],
+    initialQuery: getBrowseParentPath(workspaceRoot) ?? ensureBrowseDirectoryPath(workspaceRoot),
+  };
 }
 
 const NEW_THREAD_NO_PROJECT_VALUE = "new-thread-in:no-project";
@@ -470,7 +486,7 @@ function OpenCommandPaletteDialog(props: {
   const [searchState, dispatchSearch] = useReducer(reduceCommandPaletteSearchState, null, () => {
     const view = props.initialContext ? null : openIntentView(props.openIntent, messages);
     return view
-      ? { query: "", views: [{ view, parentQuery: "" }] }
+      ? { query: view.initialQuery ?? "", views: [{ view, parentQuery: "" }] }
       : createCommandPaletteSearchState(initialSearch.query);
   });
   const { query, views: viewStack } = searchState;
@@ -494,6 +510,9 @@ function OpenCommandPaletteDialog(props: {
   });
   const updateProject = useOrchestrationCommand(projectEnvironment.update, {
     label: "project unarchive",
+  });
+  const updateProjectFolder = useOrchestrationCommand(projectEnvironment.update, {
+    reportFailure: false,
   });
   const { scratchEnvironmentId, scratchWorkspaceRootFor, startScratchThread } = useScratchProject();
   const startTriage = useStartTriage();
@@ -577,8 +596,14 @@ function OpenCommandPaletteDialog(props: {
   const threadSearchQuery = currentView === null && !isActionsOnly ? deferredQuery : "";
   const [browseGeneration, setBrowseGeneration] = useState(0);
   const [browseNavigation] = useState(createBrowseNavigationCoordinator);
+  const [changeFolderProjectRef, setChangeFolderProjectRef] = useState<ScopedProjectRef | null>(
+    () => (props.openIntent?.kind === "change-project-folder" ? props.openIntent.projectRef : null),
+  );
+  // While set, the folder browser repoints this project instead of adding one.
+  const changeFolderProjectEntity = useProject(changeFolderProjectRef);
+  const changeFolderProject = changeFolderProjectRef === null ? null : changeFolderProjectEntity;
   const [addProjectEnvironmentId, setAddProjectEnvironmentId] = useState<EnvironmentId | null>(
-    null,
+    changeFolderProjectRef?.environmentId ?? null,
   );
   const [isPickingProjectFolder, setIsPickingProjectFolder] = useState(false);
   const [addProjectCloneFlow, setAddProjectCloneFlow] = useState<AddProjectCloneFlow | null>(null);
@@ -843,9 +868,10 @@ function OpenCommandPaletteDialog(props: {
     projectCwd: currentProjectCwd,
   });
   const currentProjectCwdForBrowse =
-    browseEnvironmentId && currentProjectEnvironmentId === browseEnvironmentId
+    changeFolderProject?.workspaceRoot ??
+    (browseEnvironmentId && currentProjectEnvironmentId === browseEnvironmentId
       ? currentProjectCwd
-      : null;
+      : null);
   const getBrowseCwdForEnvironment = (environmentId: EnvironmentId | null): string | null =>
     environmentId && currentProjectEnvironmentId === environmentId ? currentProjectCwd : null;
   const relativePathNeedsActiveProject =
@@ -1081,6 +1107,7 @@ function OpenCommandPaletteDialog(props: {
     setIsRemoteProjectLookingUp(false);
     setAddProjectCloneFlow(null);
     setNewProjectFlow(null);
+    setChangeFolderProjectRef(null);
     if (viewStack.length <= 1) {
       setAddProjectEnvironmentId(null);
     } else if (newProjectFlow?.sourcesEnvironmentId) {
@@ -1953,6 +1980,27 @@ function OpenCommandPaletteDialog(props: {
       },
     });
   }
+  if (
+    currentProject &&
+    !isScratchProject(currentProject, scratchWorkspaceRootFor(currentProject.environmentId))
+  ) {
+    const project = currentProject;
+    actionItems.push({
+      kind: "action",
+      value: "action:change-project-folder",
+      searchTerms: ["project", "folder", "path", "move", "moved", "rename", "relink", "workspace"],
+      title: gt("Change project folder"),
+      description: project.workspaceRoot,
+      icon: <FolderOpenIcon className={ITEM_ICON_CLASS} />,
+      keepOpen: true,
+      run: async () => {
+        setChangeFolderProjectRef(scopeProjectRef(project.environmentId, project.id));
+        setAddProjectEnvironmentId(project.environmentId);
+        setAddProjectCloneFlow(null);
+        pushPaletteView(changeProjectFolderView(project.workspaceRoot));
+      },
+    });
+  }
 
   const rootGroups = buildRootGroups({ actionItems, recentThreadItems }, messages);
   const sourceSelectionViewValue =
@@ -2208,8 +2256,69 @@ function OpenCommandPaletteDialog(props: {
     closeProjectView();
   };
 
+  const changeProjectFolder = async (
+    project: NonNullable<typeof changeFolderProject>,
+    rawCwd: string,
+    platform: string,
+  ) => {
+    const failureTitle = gt("Failed to change project folder");
+    if (isUnsupportedWindowsProjectPath(rawCwd.trim(), platform)) {
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: failureTitle,
+          description: gt("Windows-style paths are only supported on Windows."),
+        }),
+      );
+      return;
+    }
+    const cwd = resolveProjectPathForDispatch(rawCwd, project.workspaceRoot);
+    if (cwd.length === 0) return;
+    if (findProjectByPath([project], cwd)) {
+      setOpen(false);
+      return;
+    }
+    const owner = findProjectByPath(
+      projects.filter(
+        (candidate) =>
+          candidate.environmentId === project.environmentId && candidate.id !== project.id,
+      ),
+      cwd,
+    );
+    if (owner) {
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: failureTitle,
+          description: gt('This folder already belongs to "{project}".', { project: owner.title }),
+        }),
+      );
+      return;
+    }
+    const result = await updateProjectFolder({
+      environmentId: project.environmentId,
+      input: { projectId: project.id, workspaceRoot: cwd },
+    });
+    if (result._tag === "Failure") {
+      reportProjectFailure(failureTitle, result);
+      return;
+    }
+    toastManager.add(
+      stackedThreadToast({
+        type: "success",
+        title: gt("Project folder changed"),
+        description: cwd,
+      }),
+    );
+    setOpen(false);
+  };
+
   const handleAddProject = async (rawCwd: string, closeProjectView?: () => void) => {
     if (!browseEnvironmentId) return;
+    if (changeFolderProject) {
+      await changeProjectFolder(changeFolderProject, rawCwd, browseEnvironmentPlatform);
+      return;
+    }
     await handleAddProjectForEnvironment(
       {
         environmentId: browseEnvironmentId,
@@ -2553,6 +2662,16 @@ function OpenCommandPaletteDialog(props: {
   const cloneDestinationBrowseGroups = browseGroups.map((group) =>
     group.value === "directories" ? { ...group, label: gt("Select where to clone") } : group,
   );
+  const changeFolderBrowseGroups = changeFolderProject
+    ? browseGroups.map((group) =>
+        group.value === "directories"
+          ? {
+              ...group,
+              label: gt("New folder for {project}", { project: changeFolderProject.title }),
+            }
+          : group,
+      )
+    : browseGroups;
 
   const newProjectsRoot = newProjectFlow ? newProjectsRootFor(newProjectFlow.environmentId) : null;
   const newProjectPathPreview =
@@ -2699,7 +2818,7 @@ function OpenCommandPaletteDialog(props: {
   } else if (addProjectCloneFlow?.step === "confirm") {
     displayedGroups = relativePathNeedsActiveProject ? [] : cloneDestinationBrowseGroups;
   } else if (isBrowsing) {
-    displayedGroups = relativePathNeedsActiveProject ? [] : browseGroups;
+    displayedGroups = relativePathNeedsActiveProject ? [] : changeFolderBrowseGroups;
   }
   const resultRows = buildCommandPaletteRows(displayedGroups);
   const autoHighlightsFirstRow =
@@ -2729,6 +2848,7 @@ function OpenCommandPaletteDialog(props: {
     (!isCloneDestinationStep || canCloneProject) &&
     canCreateProjectInEnvironment(browseEnvironment?.connection.phase);
   const willCreateProjectPath =
+    changeFolderProject === null &&
     canSubmitBrowsePath &&
     !isBrowsePending &&
     browseAccessError === null &&
@@ -2741,9 +2861,11 @@ function OpenCommandPaletteDialog(props: {
     ? willCreateProjectPath
       ? gt("Create & Clone")
       : gt("Clone")
-    : willCreateProjectPath
-      ? gt("Create & Add")
-      : gt("Add");
+    : changeFolderProject
+      ? gt("Use folder")
+      : willCreateProjectPath
+        ? gt("Create & Add")
+        : gt("Add");
   const addShortcutLabel = hasHighlightedBrowseItem ? `${submitModifierLabel} Enter` : "Enter";
   const hasHighlightedNewProjectItem = newProjectFlow !== null && highlightedItemValue !== null;
   const createShortcutLabel = hasHighlightedNewProjectItem
@@ -3114,6 +3236,20 @@ function OpenCommandPaletteDialog(props: {
         );
         return;
       }
+      if (changeFolderProject) {
+        if (selection.environmentId === changeFolderProject.environmentId) {
+          await changeProjectFolder(changeFolderProject, selection.linuxPath, "Linux");
+        } else {
+          toastManager.add(
+            stackedThreadToast({
+              type: "error",
+              title: gt("Failed to change project folder"),
+              description: gt("Choose a folder in the environment the project belongs to."),
+            }),
+          );
+        }
+        return;
+      }
       await handleAddProjectForEnvironment(
         {
           environmentId: selection.environmentId,
@@ -3241,7 +3377,7 @@ function OpenCommandPaletteDialog(props: {
             ? "*:data-[slot=autocomplete-input]:pe-32!"
             : isBrowsing
               ? browseInputEndPaddingClass({
-                  willCreateProjectPath,
+                  hasWideSubmitLabel: willCreateProjectPath || changeFolderProject !== null,
                   hasHighlightedBrowseItem,
                 })
               : undefined,
