@@ -37,6 +37,23 @@ describe("reuseUnchanged", () => {
   });
 });
 
+describe("applyServerConfigProjection settingsUpdated", () => {
+  it("takes a changed New project folder and keeps the unchanged settings", () => {
+    const settings = DEFAULT_SERVER_SETTINGS;
+    const current = Option.some({
+      config: { settings } as unknown as ServerConfig,
+      latestEvent: {} as ServerConfigStreamEvent,
+      source: "live" as const,
+    });
+    const moved = applyServerConfigProjection(current, {
+      version: 1,
+      type: "settingsUpdated",
+      payload: { settings, newProjectsRoot: "/work/projects" },
+    } as unknown as ServerConfigStreamEvent);
+    expect(Option.getOrThrow(moved).config.newProjectsRoot).toBe("/work/projects");
+    expect(Option.getOrThrow(moved).config.settings).toBe(settings);
+  });
+});
 describe("applyServerConfigProjection provider catalogs", () => {
   const provider = (fields: Record<string, unknown>) =>
     ({
