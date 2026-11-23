@@ -193,6 +193,7 @@ vi.mock("../state/filesystem", async (original) => ({
 vi.mock("../state/query", async (original) => ({
   ...(await original<typeof import("../state/query")>()),
   useEnvironmentQuery: (atom: unknown) => {
+    if (atom === null) return { data: null, isLoading: false, isPending: scopes.isBrowsePending };
     const remoteBrowse = (partialPath: string) =>
       filesystemEnvironment.browse({
         environmentId: EnvironmentId.make("remote"),
@@ -203,7 +204,7 @@ vi.mock("../state/query", async (original) => ({
         ? { parentPath: "/remote", entries: [{ name: "app", fullPath: "/remote/app" }] }
         : scopes.hasRemote && atom === remoteBrowse("/remote/app/")
           ? { parentPath: "/remote/app", entries: [] }
-          : scopes.sourceControl;
+          : (scopes.sourceControl ?? null);
     return { data, isLoading: false, isPending: scopes.isBrowsePending };
   },
 }));
