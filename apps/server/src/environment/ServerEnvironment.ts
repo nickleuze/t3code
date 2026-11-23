@@ -288,6 +288,8 @@ export const make = Effect.gen(function* () {
       environmentName: true,
       projectCloneTracking: true,
       projectOrganization: true,
+      projectGitHubAccountOnCreate: true,
+      githubPublishOwners: true,
       ignoredFileListing: true,
       ignoredFileSearch: true,
       triage: true,

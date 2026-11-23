@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { EnvironmentId, ProjectId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, SourceControlProviderKind } from "@t3tools/contracts";
 
 import {
   findExistingAddProject,
@@ -8,12 +8,37 @@ import {
   getCloneDirectoryLeafName,
   getCloneDirectoryName,
   getCloneDirectoryPath,
+  getNewProjectPublishRepository,
+  getNewProjectPublishTarget,
+  getNewProjectPublishTargets,
+  getNewProjectRepository,
   normalizePastedCloneUrl,
   resolveAddProjectEnvironment,
 } from "./projects.ts";
 import type { EnvironmentProject } from "../state/models.ts";
 
 describe("add project shared logic", () => {
+  it("previews the selected owner and sends the github.com host when publishing a new project", () => {
+    const github = SourceControlProviderKind.make("github");
+    const target = getNewProjectPublishTarget(
+      getNewProjectPublishTargets(null, undefined, "work"),
+      github,
+    );
+    if (target === null) throw new Error("Missing GitHub publish target.");
+    expect(getNewProjectRepository(target, "/projects/demo")).toBe("work/demo");
+    expect(getNewProjectPublishRepository(target, "/projects/demo")).toBe("github.com/work/demo");
+    const orgTarget = getNewProjectPublishTarget(
+      getNewProjectPublishTargets(null, undefined, "work"),
+      github,
+      "InMotion-Robotic",
+    );
+    if (orgTarget === null) throw new Error("Missing GitHub publish target.");
+    expect(getNewProjectRepository(orgTarget, "/projects/demo")).toBe("InMotion-Robotic/demo");
+    expect(getNewProjectPublishRepository(orgTarget, "/projects/demo")).toBe(
+      "github.com/InMotion-Robotic/demo",
+    );
+  });
+
   it("routes owner/repository shorthand to GitHub over HTTPS", () => {
     expect(normalizePastedCloneUrl("imputnet/helium")).toBe(
       "https://github.com/imputnet/helium.git",

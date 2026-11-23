@@ -5,6 +5,7 @@ import {
   ProjectId,
   type ProjectScript,
   type ThreadId,
+  type ProjectCreateNewInput,
   VcsProcessSpawnError,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -126,10 +127,9 @@ export class ManagedProjectFolders extends Context.Service<
     readonly namedProjectsRoot: string;
     readonly resolveNamedProjectsRoot: (directory: string) => Effect.Effect<string>;
     /** Removes failed/cancelled creations' folders only while no project owns them. */
-    readonly createNamedProject: (input: {
-      readonly name: string;
-      readonly scripts?: readonly ProjectScript[];
-    }) => Effect.Effect<
+    readonly createNamedProject: (
+      input: Omit<ProjectCreateNewInput, "area"> & { readonly scripts?: readonly ProjectScript[] },
+    ) => Effect.Effect<
       {
         readonly projectId: ProjectId;
         readonly workspaceRoot: string;
@@ -505,6 +505,7 @@ const make = Effect.gen(function* () {
         title: input.name,
         workspaceRoot,
         ...(input.scripts === undefined ? {} : { scripts: input.scripts }),
+        ...(input.githubAccount === undefined ? {} : { githubAccount: input.githubAccount }),
       })
       .pipe(
         // Re-check ownership (deleted projects included) before removing the folder; interruption after commit can leave an owner.
