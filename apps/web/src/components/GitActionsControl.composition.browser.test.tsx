@@ -26,30 +26,43 @@ vi.mock("~/state/session", async (importOriginal) => ({
   useEnvironmentScope: () => true,
 }));
 
+vi.mock("~/state/sourceControl", () => ({
+  sourceControlEnvironment: {
+    discovery: () => "discovery",
+    githubPublishOwners: () => "githubPublishOwners",
+  },
+}));
+
 vi.mock("~/state/query", () => ({
-  useEnvironmentQuery: () => ({
-    data: {
-      ...commit.status,
-      sources: [],
-      versionControlSystems: [],
-      sourceControlProviders: [
-        {
-          kind: SourceControlProviderKind.make("github"),
-          label: "GitHub",
-          status: "available",
-          version: Option.none(),
-          installHint: "Install gh",
-          detail: Option.none(),
-          auth: {
-            status: "authenticated",
-            account: Option.none(),
-            host: Option.none(),
+  useEnvironmentQuery: (query: string | null) => {
+    if (query === null) return { data: null };
+    if (query === "githubPublishOwners") {
+      return { data: { account: "work", organizations: ["InMotion-Robotic"] } };
+    }
+    return {
+      data: {
+        ...commit.status,
+        sources: [],
+        versionControlSystems: [],
+        sourceControlProviders: [
+          {
+            kind: SourceControlProviderKind.make("github"),
+            label: "GitHub",
+            status: "available",
+            version: Option.none(),
+            installHint: "Install gh",
             detail: Option.none(),
+            auth: {
+              status: "authenticated",
+              account: Option.none(),
+              host: Option.some("github.com"),
+              detail: Option.none(),
+            },
           },
-        },
-      ],
-    },
-  }),
+        ],
+      },
+    };
+  },
 }));
 
 vi.mock("~/state/sourceControlActions", () => ({
@@ -76,7 +89,7 @@ it("keeps composition Enter in the repository path from publishing", async () =>
     <PublishRepositoryDialog
       open
       onOpenChange={() => {}}
-      environmentId={null}
+      environmentId={EnvironmentId.make("local")}
       threadRef={null}
       gitCwd="/repo"
       offeredProviders={undefined}
@@ -171,4 +184,33 @@ it("keeps edits to a retry selection when branch status arrives after the failur
   await expect
     .element(page.getByRole("checkbox", { name: "Include also-later.txt" }))
     .not.toBeChecked();
+});
+
+it("publishes to the chosen organization while preserving the repository name", async () => {
+  setup();
+  await using _screen = await render(
+    <PublishRepositoryDialog
+      open
+      onOpenChange={() => {}}
+      environmentId={EnvironmentId.make("local")}
+      threadRef={null}
+      gitCwd="/repo"
+      offeredProviders={undefined}
+      supportsGitHubPublishOwners
+    />,
+  );
+  await page.getByRole("button", { name: "Next" }).click();
+  const path = page.getByRole("textbox", { name: "Repository", exact: true });
+  await path.fill("work/robot-demo");
+  await page
+    .getByRole("combobox", { name: "GitHub repository owner" })
+    .selectOptions("InMotion-Robotic");
+  await expect.element(path).toHaveValue("InMotion-Robotic/robot-demo");
+  await page.getByRole("button", { name: "Publish", exact: true }).click();
+  expect(publish.run).toHaveBeenCalledWith(
+    expect.objectContaining({
+      repository: "github.com/InMotion-Robotic/robot-demo",
+      visibility: "private",
+    }),
+  );
 });

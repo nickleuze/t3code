@@ -3,6 +3,7 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
@@ -12,6 +13,8 @@ import {
   SourceControlProviderError,
   SourceControlRepositoryError,
   type GitCommandFailureReason,
+  type GitHubPublishOwners,
+  type GitHubPublishOwnersInput,
   type SourceControlCloneRepositoryInput,
   type SourceControlCloneRepositoryResult,
   type SourceControlCloneProtocol,
@@ -24,6 +27,9 @@ import {
 } from "@t3tools/contracts";
 
 import * as ServerConfig from "../config.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
+import { ProjectGitHubAccount } from "@t3tools/source-control-github/server/driver";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
 import {
@@ -57,6 +63,9 @@ export class SourceControlRepositoryService extends Context.Service<
     readonly discardClone: (
       destinationPath: string,
     ) => Effect.Effect<void, SourceControlRepositoryError>;
+    readonly githubPublishOwners: (
+      input: GitHubPublishOwnersInput,
+    ) => Effect.Effect<GitHubPublishOwners, SourceControlRepositoryError>;
     readonly publishRepository: (
       input: SourceControlPublishRepositoryInput,
     ) => Effect.Effect<SourceControlPublishRepositoryResult, SourceControlRepositoryError>;
@@ -206,6 +215,8 @@ export const make = Effect.gen(function* () {
   const git = yield* GitVcsDriver.GitVcsDriver;
   const path = yield* Path.Path;
   const providers = yield* SourceControlProviderRegistry.SourceControlProviderRegistry;
+  const settings = yield* ServerSettings.ServerSettingsService;
+  const projects = yield* ProjectStore.ProjectStoreV2;
 
   const ensureConcreteProvider = (input: {
     readonly operation: string;
@@ -527,6 +538,41 @@ export const make = Effect.gen(function* () {
     );
   });
 
+  const githubAccountForCheckout = Effect.fn(
+    "SourceControlRepositoryService.githubAccountForCheckout",
+  )(function* (cwd: string) {
+    const { projectSettingsOverrides } = yield* settings.getSettings;
+    if (!Object.values(projectSettingsOverrides).some((entry) => entry.githubAccount)) return null;
+    const workspaceRoot = yield* fileSystem.realPath(cwd);
+    const project = Option.getOrNull(yield* projects.findActiveByWorkspaceRoot(workspaceRoot));
+    return project ? (projectSettingsOverrides[project.projectId]?.githubAccount ?? null) : null;
+  });
+
+  const githubPublishOwners = Effect.fn("SourceControlRepositoryService.githubPublishOwners")(
+    function* (input: GitHubPublishOwnersInput) {
+      const kind = SourceControlProviderKind.make("github");
+      const provider = yield* providers.get(kind);
+      if (!provider.listPublishOwners) {
+        return yield* new SourceControlRepositoryError({
+          operation: "githubPublishOwners",
+          provider: kind,
+          detail: "GitHub publishing is unavailable on this environment.",
+        });
+      }
+      const account =
+        input.cwd === undefined
+          ? (input.githubAccount ?? null)
+          : yield* githubAccountForCheckout(input.cwd);
+      return yield* provider
+        .listPublishOwners({ cwd: input.cwd ?? config.cwd })
+        .pipe(Effect.provideService(ProjectGitHubAccount, account));
+    },
+    (effect) =>
+      effect.pipe(
+        mapRepositoryError("githubPublishOwners", SourceControlProviderKind.make("github")),
+      ),
+  );
+
   const publishRepository = Effect.fn("SourceControlRepositoryService.publishRepository")(
     function* (input: SourceControlPublishRepositoryInput) {
       const providerKind = yield* ensureConcreteProvider({
@@ -534,11 +580,15 @@ export const make = Effect.gen(function* () {
         provider: input.provider,
       });
       const provider = yield* providers.get(providerKind);
-      const urls = yield* provider.createRepository({
-        cwd: input.cwd,
-        repository: input.repository.trim(),
-        visibility: input.visibility,
-      });
+      const githubAccount =
+        providerKind === "github" ? yield* githubAccountForCheckout(input.cwd) : null;
+      const urls = yield* provider
+        .createRepository({
+          cwd: input.cwd,
+          repository: input.repository.trim(),
+          visibility: input.visibility,
+        })
+        .pipe(Effect.provideService(ProjectGitHubAccount, githubAccount));
       const remoteUrl = selectRemoteUrl(urls, input.protocol);
       const remoteName = yield* git.ensureRemote({
         cwd: input.cwd,
@@ -619,6 +669,7 @@ export const make = Effect.gen(function* () {
 
   // Forwarders retain the underlying operation spans.
   return SourceControlRepositoryService.of({
+    githubPublishOwners,
     lookupRepository: Effect.fnUntraced(function* (input) {
       return yield* lookupRepository(input).pipe(
         mapRepositoryError("lookupRepository", input.provider),

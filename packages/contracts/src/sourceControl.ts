@@ -82,6 +82,18 @@ export const SourceControlCloneRepositoryResult = Schema.Struct({
 });
 export type SourceControlCloneRepositoryResult = typeof SourceControlCloneRepositoryResult.Type;
 
+export const GitHubPublishOwnersInput = Schema.Struct({
+  cwd: Schema.optionalKey(TrimmedNonEmptyString),
+  githubAccount: Schema.optionalKey(TrimmedNonEmptyString),
+});
+export type GitHubPublishOwnersInput = typeof GitHubPublishOwnersInput.Type;
+
+export const GitHubPublishOwners = Schema.Struct({
+  account: TrimmedNonEmptyString,
+  organizations: Schema.Array(TrimmedNonEmptyString),
+});
+export type GitHubPublishOwners = typeof GitHubPublishOwners.Type;
+
 export const SourceControlPublishRepositoryInput = Schema.Struct({
   cwd: TrimmedNonEmptyString,
   provider: SourceControlProviderKind,
@@ -159,6 +171,23 @@ export const SourceControlProviderDiscoveryItem = Schema.Struct({
   appSignIn: Schema.optionalKey(Schema.Boolean),
 });
 export type SourceControlProviderDiscoveryItem = typeof SourceControlProviderDiscoveryItem.Type;
+
+export function projectGitHubAccountOptions(
+  providers: ReadonlyArray<SourceControlProviderDiscoveryItem>,
+): ReadonlyArray<string> {
+  const github = providers.find((provider) => provider.kind === "github");
+  const accounts = github?.status === "available" ? (github.auth.accounts ?? []) : [];
+  return [
+    ...new Set(
+      accounts
+        .filter(
+          (entry) =>
+            entry.host === "github.com" && entry.authenticated && !entry.environmentVariable,
+        )
+        .map((entry) => entry.account),
+    ),
+  ];
+}
 
 export const SourceControlDiscoveryResult = Schema.Struct({
   versionControlSystems: Schema.Array(VcsDiscoveryItem),

@@ -163,8 +163,8 @@ vi.mock("../state/filesystem", async (original) => ({
 }));
 vi.mock("../state/query", async (original) => ({
   ...(await original<typeof import("../state/query")>()),
-  useEnvironmentQuery: () => ({
-    data: scopes.sourceControl,
+  useEnvironmentQuery: (atom: unknown) => ({
+    data: atom === null ? null : (scopes.sourceControl ?? null),
     isLoading: false,
     isPending: scopes.isBrowsePending,
   }),
