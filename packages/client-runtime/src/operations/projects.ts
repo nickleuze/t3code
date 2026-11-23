@@ -307,15 +307,20 @@ export function getNewProjectPathPreview(newProjectsRoot: string, name: string):
 export interface NewProjectPublishTarget {
   readonly definition: SourceControlDefinition;
   readonly owner: string | null;
+  readonly host?: "github.com";
 }
 
 export function getNewProjectPublishTargets(
   discovery: SourceControlDiscoveryResult | null,
   offered: OfferedSourceControlProviders | undefined,
+  githubAccount: string | null = null,
 ): ReadonlyArray<NewProjectPublishTarget> {
   const readiness = buildAddProjectRemoteSourceReadiness(discovery);
   return sourceControlClients.definitions.flatMap((definition) => {
     if (!isSourceControlProviderOffered(offered, definition.kind)) return [];
+    if (definition.kind === "github" && githubAccount !== null) {
+      return [{ definition, owner: githubAccount, host: "github.com" as const }];
+    }
     if (!readiness(definition.kind).ready) return [];
     const provider = discovery?.sourceControlProviders.find(
       (candidate) => candidate.kind === definition.kind,
@@ -323,15 +328,30 @@ export function getNewProjectPublishTargets(
     const placement = definition.newRepositoryOwner(
       provider ? Option.getOrNull(provider.auth.account) : null,
     );
-    return placement === null ? [] : [{ definition, owner: placement.owner }];
+    if (placement === null) return [];
+    const githubDotCom =
+      definition.kind === "github" &&
+      provider &&
+      Option.getOrNull(provider.auth.host) === "github.com";
+    return [
+      {
+        definition,
+        owner: placement.owner,
+        ...(githubDotCom ? { host: "github.com" as const } : {}),
+      },
+    ];
   });
 }
 
 export function getNewProjectPublishTarget(
   targets: ReadonlyArray<NewProjectPublishTarget>,
   kind: SourceControlProviderKind | null,
+  githubOrganization: string | null = null,
 ): NewProjectPublishTarget | null {
-  return targets.find((target) => target.definition.kind === kind) ?? targets[0] ?? null;
+  const target = targets.find((target) => target.definition.kind === kind) ?? targets[0] ?? null;
+  return target?.host === "github.com" && githubOrganization !== null
+    ? { ...target, owner: githubOrganization }
+    : target;
 }
 
 export function getNewProjectRepository(
@@ -340,6 +360,14 @@ export function getNewProjectRepository(
 ): string {
   const folderName = workspaceRoot.split(/[\\/]/).filter(Boolean).at(-1) ?? "";
   return target.owner ? `${target.owner}/${folderName}` : folderName;
+}
+
+export function getNewProjectPublishRepository(
+  target: NewProjectPublishTarget,
+  workspaceRoot: string,
+): string {
+  const repository = getNewProjectRepository(target, workspaceRoot);
+  return target.host ? `${target.host}/${repository}` : repository;
 }
 
 export function getCloneDestinationBrowsePath(input: {

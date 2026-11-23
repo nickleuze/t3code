@@ -49,6 +49,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import {
   AuthOrchestrationOperateScope,
+  AuthSettingsWriteScope,
   AuthSourceControlWriteScope,
   AuthFilesystemReadScope,
   type DesktopWslState,
@@ -57,6 +58,8 @@ import {
   SourceControlProviderKind,
   PRIMARY_LOCAL_ENVIRONMENT_ID,
   type Project,
+  isManagedSettingPath,
+  projectGitHubAccountOptions,
   resolveEnvironmentMachineKind,
   type ScopedProjectRef,
 } from "@t3tools/contracts";
@@ -87,6 +90,7 @@ import {
   SquarePenIcon,
   TextSearchIcon,
   UserPlusIcon,
+  UserRoundIcon,
   WorkflowIcon,
 } from "lucide-react";
 import { openThreadFind } from "./chat/threadFindStore";
@@ -610,6 +614,10 @@ function OpenCommandPaletteDialog(props: {
   } | null>(null);
   const [newProjectPublishes, setNewProjectPublishes] = useState(false);
   const [newProjectArea, setNewProjectArea] = useState<string | null>(null);
+  const [newProjectGitHubAccount, setNewProjectGitHubAccount] = useState<string | null>(null);
+  const [newProjectGitHubOrganization, setNewProjectGitHubOrganization] = useState<string | null>(
+    null,
+  );
   const [newProjectPublishKind, setNewProjectPublishKind] =
     useState<SourceControlProviderKind | null>(null);
   const [isCreatingNewProject, setIsCreatingNewProject] = useState(false);
@@ -779,6 +787,10 @@ function OpenCommandPaletteDialog(props: {
     addProjectEnvironmentId ??
     defaultAddProjectEnvironmentId;
   const canCreateProject = useEnvironmentScope(browseEnvironmentId, AuthOrchestrationOperateScope);
+  const canWriteNewProjectSettings = useEnvironmentScope(
+    browseEnvironmentId,
+    AuthSettingsWriteScope,
+  );
   const browseEnvironment =
     environments.find((environment) => environment.environmentId === browseEnvironmentId) ?? null;
   const browseEnvironmentIsDesktopLocal =
@@ -1205,6 +1217,8 @@ function OpenCommandPaletteDialog(props: {
     setNewProjectFlow({ environmentId, sourcesEnvironmentId });
     setNewProjectPublishes(false);
     setNewProjectPublishKind(null);
+    setNewProjectGitHubAccount(null);
+    setNewProjectGitHubOrganization(null);
     pushPaletteView({
       addonIcon: <FolderGit2Icon className={ADDON_ICON_CLASS} />,
       groups: [],
@@ -2319,22 +2333,47 @@ function OpenCommandPaletteDialog(props: {
     );
   };
 
+  const newProjectServerConfig = browseEnvironment?.serverConfig;
+  const canPickNewProjectGitHubAccount =
+    newProjectFlow !== null &&
+    canWriteNewProjectSettings &&
+    newProjectServerConfig?.environment.capabilities.projectGitHubAccountOnCreate === true &&
+    !isManagedSettingPath(newProjectServerConfig.managedPolicy, "githubAccount") &&
+    !isManagedSettingPath(newProjectServerConfig.managedPolicy, "projectSettingsOverrides");
+  const newProjectGitHubAccounts = canPickNewProjectGitHubAccount
+    ? projectGitHubAccountOptions(sourceControlDiscovery.data?.sourceControlProviders ?? [])
+    : [];
   const newProjectPublishTargets =
     newProjectFlow === null
       ? []
       : getNewProjectPublishTargets(
           sourceControlDiscovery.data ?? null,
           offeredProvidersFor(newProjectFlow.environmentId),
+          newProjectGitHubAccount,
         );
   const newProjectPublishTarget = getNewProjectPublishTarget(
     newProjectPublishTargets,
     newProjectPublishKind,
+    newProjectGitHubOrganization,
+  );
+  const newProjectPublishOwners = useEnvironmentQuery(
+    newProjectFlow !== null &&
+      newProjectPublishes &&
+      newProjectPublishTarget?.host === "github.com" &&
+      newProjectServerConfig?.environment.capabilities.githubPublishOwners === true
+      ? sourceControlEnvironment.githubPublishOwners({
+          environmentId: newProjectFlow.environmentId,
+          input: newProjectGitHubAccount === null ? {} : { githubAccount: newProjectGitHubAccount },
+        })
+      : null,
   );
   const newProjectName = query.trim();
   const canSubmitNewProject =
     newProjectFlow !== null &&
     newProjectName.length > 0 &&
     !isCreatingNewProject &&
+    (newProjectGitHubAccount === null ||
+      newProjectGitHubAccounts.includes(newProjectGitHubAccount)) &&
     canCreateProjectInEnvironment(browseEnvironment?.connection.phase);
 
   async function submitNewProject(): Promise<void> {
@@ -2352,6 +2391,7 @@ function OpenCommandPaletteDialog(props: {
           name: newProjectName,
           publishTo: newProjectPublishes ? newProjectPublishTarget : null,
           area: selectedNewProjectArea,
+          githubAccount: newProjectGitHubAccount,
         },
         (projectRef, project) => openSyncedProject(projectRef, project, projectOpen),
       ),
@@ -2697,6 +2737,40 @@ function OpenCommandPaletteDialog(props: {
             },
           })),
         };
+  const newProjectGitHubAccountGroup: CommandPaletteView["groups"][number] | null =
+    newProjectGitHubAccounts.length === 0 && newProjectGitHubAccount === null
+      ? null
+      : {
+          value: "new-project-github-accounts",
+          label: gt`GitHub account`,
+          items: [...new Set([null, ...newProjectGitHubAccounts, newProjectGitHubAccount])].map(
+            (account) => {
+              const unavailable = account !== null && !newProjectGitHubAccounts.includes(account);
+              return {
+                kind: "action",
+                value: `new-project:github-account:${account ?? ""}`,
+                searchTerms: [],
+                title: unavailable
+                  ? gt`${{ account }} (unavailable)`
+                  : (account ?? gt`Use environment account`),
+                icon: <UserRoundIcon className={ITEM_ICON_CLASS} />,
+                ...(account === newProjectGitHubAccount
+                  ? {
+                      titleTrailingContent: (
+                        <CheckIcon className="ms-auto size-4 shrink-0 text-muted-foreground/70" />
+                      ),
+                    }
+                  : {}),
+                disabled: isCreatingNewProject || unavailable,
+                keepOpen: true,
+                run: async () => {
+                  if (account !== newProjectGitHubAccount) setNewProjectGitHubOrganization(null);
+                  setNewProjectGitHubAccount(account);
+                },
+              };
+            },
+          ),
+        };
   const newProjectPublishToggleValue = "new-project:publish";
   const showExistingProjectSources = (environmentId: EnvironmentId) => {
     const sourcesEnvironmentId = newProjectFlow?.sourcesEnvironmentId ?? null;
@@ -2711,6 +2785,10 @@ function OpenCommandPaletteDialog(props: {
     startAddProjectSourceSelection(environmentId);
   };
   const switchNewProjectEnvironment = (environmentId: EnvironmentId) => {
+    if (environmentId !== newProjectFlow?.environmentId) {
+      setNewProjectGitHubAccount(null);
+      setNewProjectGitHubOrganization(null);
+    }
     setNewProjectFlow((flow) => (flow === null ? flow : { ...flow, environmentId }));
     setAddProjectEnvironmentId(environmentId);
   };
@@ -2823,12 +2901,42 @@ function OpenCommandPaletteDialog(props: {
           },
         ];
 
+  const publishOwners = newProjectPublishOwners.data;
+  const newProjectOwnerGroup: CommandPaletteView["groups"][number] | null =
+    publishOwners === null || publishOwners.organizations.length === 0
+      ? null
+      : {
+          value: "new-project-repository-owner",
+          label: gt`GitHub repository owner`,
+          items: [null, ...publishOwners.organizations].map((organization) => ({
+            kind: "action",
+            value: `new-project:github-owner:${organization ?? ""}`,
+            title: organization ?? gt`${{ account: publishOwners.account }} (personal account)`,
+            searchTerms: [],
+            icon: <UserRoundIcon className={ITEM_ICON_CLASS} />,
+            ...(organization === newProjectGitHubOrganization
+              ? {
+                  titleTrailingContent: (
+                    <CheckIcon className="ms-auto size-4 shrink-0 text-muted-foreground/70" />
+                  ),
+                }
+              : {}),
+            disabled: isCreatingNewProject,
+            keepOpen: true,
+            run: async () => {
+              setNewProjectGitHubOrganization(organization);
+            },
+          })),
+        };
+
   let displayedGroups: CommandPaletteView["groups"] = filteredGroups;
   if (newProjectFlow !== null) {
     displayedGroups = [
       ...(newProjectMachineGroup ? [newProjectMachineGroup] : []),
       ...(newProjectAreaGroup ? [newProjectAreaGroup] : []),
+      ...(newProjectGitHubAccountGroup ? [newProjectGitHubAccountGroup] : []),
       ...newProjectOptionGroups,
+      ...(newProjectOwnerGroup ? [newProjectOwnerGroup] : []),
       ...(newProjectExistingGroup ? [newProjectExistingGroup] : []),
     ];
   } else if (addProjectCloneFlow?.step === "repository") {
