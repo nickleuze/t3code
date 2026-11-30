@@ -11,6 +11,7 @@ import {
 } from "@t3tools/client-runtime/state/subagentRuntime";
 import { extractToolActivityPresentation } from "@t3tools/client-runtime/work-log/tool-presentation";
 import {
+  foldableCommentaryMessageIds,
   turnItemDetailRevision,
   turnItemHasDetail,
   turnItemNeedsDetailFetch,
@@ -138,6 +139,7 @@ export interface ThreadFeedActivity {
 }
 
 export interface ThreadFeedMessage {
+  readonly keepInConversation?: true;
   readonly context?: import("@t3tools/contracts").OrchestrationMessageContext | undefined;
   readonly id: MessageId;
   readonly role: "user" | "assistant";
@@ -295,7 +297,7 @@ export function workEntryRowLabel(
   expanded = false,
   resolve: MessageResolver = m,
 ): string {
-  if (entry.itemType === "fork") return entry.label;
+  if (entry.itemType === "fork" || entry.itemType === "assistant_message") return entry.label;
   if (expanded && entry.itemType === "reasoning")
     return entry.toolLifecycleStatus === "inProgress"
       ? resolve(msg("Thinking"))
@@ -360,6 +362,7 @@ const projectedEntriesCache = new WeakMap<
     readonly attemptId: RunAttemptId | null;
     readonly locale: string | undefined;
     readonly entries: ReadonlyArray<RawThreadFeedEntry>;
+    readonly commentaryMode: "fold" | "keep" | "default";
   }
 >();
 const localMessageEntriesCache = new WeakMap<
@@ -747,7 +750,7 @@ function itemSummary(
     case "user_message":
       return resolve(msg("User message"));
     case "assistant_message":
-      return resolve(msg("Assistant message"));
+      return resolve(msg("Assistant commentary"));
   }
 }
 
@@ -925,15 +928,13 @@ function toFeedActivity(
     item.type === "dynamic_tool" && toolGroupAction(workEntry) === "read"
       ? collectToolFilePaths(item)
       : null;
-  const getFullDetail = memoizeValue(() =>
-    item.type === "proposed_plan"
-      ? item.markdown
-      : readPaths
-        ? readPaths.join("\n") || null
-        : item.type === "notification"
-          ? item.detail?.trim() || null
-          : formatItemFullDetail(row, item),
-  );
+  const getFullDetail = memoizeValue(() => {
+    if (item.type === "assistant_message") return item.text;
+    if (item.type === "proposed_plan") return item.markdown;
+    if (readPaths) return readPaths.join("\n") || null;
+    if (item.type === "notification") return item.detail?.trim() || null;
+    return formatItemFullDetail(row, item);
+  });
   const getCopyText = memoizeValue(() =>
     item.type === "proposed_plan"
       ? `${item.markdown.trimEnd()}\n`
@@ -1217,14 +1218,15 @@ function feedEntryFoldRunId(entry: ThreadFeedEntry, runlessKey: RunId | null): R
     : null;
 }
 
-function finalAnswerIds(feed: ReadonlyArray<ThreadFeedEntry>): ReadonlySet<MessageId> {
+function retainedAssistantMessageIds(feed: ReadonlyArray<ThreadFeedEntry>): ReadonlySet<MessageId> {
   const ids = new Set<MessageId>();
   for (const entry of feed) {
     if (
       entry.type === "message" &&
       entry.message.role === "assistant" &&
-      entry.message.projectedItem?.item.type === "assistant_message" &&
-      entry.message.projectedItem.item.phase === "final_answer"
+      (entry.message.keepInConversation ||
+        (entry.message.projectedItem?.item.type === "assistant_message" &&
+          entry.message.projectedItem.item.phase === "final_answer"))
     ) {
       ids.add(entry.message.id);
     }
@@ -1240,7 +1242,7 @@ function deriveThreadFeedRunFolds(
   resolve: MessageResolver,
 ): ReadonlyMap<string, ThreadFeedRunFold> {
   const terminalAssistantMessageIdByRun = new Map<RunId, string>();
-  const retainedAnswerIds = finalAnswerIds(feed);
+  const retainedAnswerIds = retainedAssistantMessageIds(feed);
   const interruptedRunIds = new Set<RunId>();
   const failedRunIds = new Set(feedFailedRunIds);
   const promptIndexByRunId = new Map<RunId, number>();
@@ -1654,7 +1656,7 @@ function zenAnswerMessageIds(
 ): ReadonlySet<MessageId> {
   const replies: Array<{ readonly message: ThreadFeedMessage; readonly index: number }> = [];
   const lastReplyByResponse = new Map<string, MessageId>();
-  const keptAnswers = new Set(finalAnswerIds(feed));
+  const keptAnswers = new Set(retainedAssistantMessageIds(feed));
   let userMessages = 0;
   let awaitingReply = false;
   let candidate: MessageId | null = null;
@@ -2466,6 +2468,8 @@ interface ThreadFeedBuild {
   readonly attempts: ReadonlyArray<OrchestrationV2RunAttempt> | undefined;
   readonly nodes: ReadonlyArray<OrchestrationV2ExecutionNode> | undefined;
   readonly foldedAnswerRunIdByMessageId: ReadonlyMap<string, RunId | null>;
+  readonly foldedCommentaryMessageIds: ReadonlySet<MessageId>;
+  readonly foldAssistantCommentary: boolean | undefined;
   readonly delegatedChildrenByRun: ReadonlyMap<RunId, ReadonlySet<string>>;
   readonly feed: ReadonlyArray<ThreadFeedEntry>;
   /** Grouping is empty before `row`: the rows before it produced `feed.slice(0, feedLength)`. */
@@ -2523,6 +2527,7 @@ export function buildThreadFeed(
   visibleTurnItems: ReadonlyArray<OrchestrationV2ProjectedTurnItem>,
   options?: {
     readonly anchoredMessages?: ReadonlyArray<LocalThreadMessage>;
+    readonly foldAssistantCommentary?: boolean;
     readonly attempts?: ReadonlyArray<OrchestrationV2RunAttempt>;
     readonly nodes?: ReadonlyArray<OrchestrationV2ExecutionNode>;
     readonly cache?: ThreadFeedCache;
@@ -2569,6 +2574,9 @@ export function buildThreadFeed(
     }
   }
 
+  const foldedCommentaryMessageIds = options?.foldAssistantCommentary
+    ? foldableCommentaryMessageIds(visibleTurnItems)
+    : new Set<MessageId>();
   const cache = options?.cache;
   const previous = cache?.feedBuild ?? null;
   let restartIndex = -1;
@@ -2579,6 +2587,8 @@ export function buildThreadFeed(
     previous.attempts === options?.attempts &&
     previous.nodes === options?.nodes &&
     mapsEqual(previous.foldedAnswerRunIdByMessageId, foldedAnswerRunIdByMessageId) &&
+    previous.foldAssistantCommentary === options?.foldAssistantCommentary &&
+    setsEqual(previous.foldedCommentaryMessageIds, foldedCommentaryMessageIds) &&
     setMapsEqual(previous.delegatedChildrenByRun, delegatedChildrenByRun)
   ) {
     const firstChanged = firstChangedIndex(previous.rows, visibleTurnItems);
@@ -2633,8 +2643,19 @@ export function buildThreadFeed(
       continue;
     }
     const attemptId = resolveAttemptId(item);
+    const foldedCommentary =
+      item.type === "assistant_message" && foldedCommentaryMessageIds.has(item.messageId);
+    const keepInConversation =
+      options?.foldAssistantCommentary &&
+      item.type === "assistant_message" &&
+      (item.phase === "commentary" || item.phase === "partial_answer");
+    const commentaryMode = foldedCommentary ? "fold" : keepInConversation ? "keep" : "default";
     const cached = projectedEntriesCache.get(row);
-    if (cached?.attemptId === attemptId && cached.locale === locale) {
+    if (
+      cached?.attemptId === attemptId &&
+      cached.locale === locale &&
+      cached.commentaryMode === commentaryMode
+    ) {
       for (const entry of cached.entries) {
         entries.push(entry);
         entryRows.push(index);
@@ -2654,7 +2675,7 @@ export function buildThreadFeed(
         runId: item.runId,
         render,
       };
-      projectedEntriesCache.set(row, { attemptId, locale, entries: [entry] });
+      projectedEntriesCache.set(row, { attemptId, locale, entries: [entry], commentaryMode });
       entries.push(entry);
       entryRows.push(index);
       continue;
@@ -2671,12 +2692,12 @@ export function buildThreadFeed(
         runId: item.runId,
         text: sentMessage,
       };
-      projectedEntriesCache.set(row, { attemptId, locale, entries: [entry] });
+      projectedEntriesCache.set(row, { attemptId, locale, entries: [entry], commentaryMode });
       entries.push(entry);
       entryRows.push(index);
       continue;
     }
-    if (item.type === "user_message" || item.type === "assistant_message") {
+    if (item.type === "user_message" || (item.type === "assistant_message" && !foldedCommentary)) {
       const updatedAt = DateTime.formatIso(item.updatedAt);
       const entry: RawThreadFeedEntry = {
         type: "message",
@@ -2701,6 +2722,7 @@ export function buildThreadFeed(
                 ...(item.idleCompaction ? { idleCompaction: item.idleCompaction } : {}),
               }
             : {}),
+          ...(keepInConversation ? { keepInConversation: true } : {}),
           visibility: row.visibility,
           sourceThreadId: row.sourceThreadId,
           createdAt,
@@ -2708,7 +2730,7 @@ export function buildThreadFeed(
           projectedItem: row,
         },
       };
-      projectedEntriesCache.set(row, { attemptId, locale, entries: [entry] });
+      projectedEntriesCache.set(row, { attemptId, locale, entries: [entry], commentaryMode });
       entries.push(entry);
       entryRows.push(index);
       continue;
@@ -2731,7 +2753,7 @@ export function buildThreadFeed(
         app,
       });
     }
-    projectedEntriesCache.set(row, { attemptId, locale, entries: rowEntries });
+    projectedEntriesCache.set(row, { attemptId, locale, entries: rowEntries, commentaryMode });
     for (const entry of rowEntries) {
       entries.push(entry);
       entryRows.push(index);
@@ -2739,6 +2761,7 @@ export function buildThreadFeed(
   }
   const retainedMessageIds = new Set([
     ...foldedAnswerRunIdByMessageId.keys(),
+    ...foldedCommentaryMessageIds,
     ...entries.flatMap((entry) => (entry.type === "message" ? [entry.id] : [])),
   ]);
   const appendLocalMessage = (message: LocalThreadMessage): RawThreadFeedEntry => {
@@ -2798,6 +2821,8 @@ export function buildThreadFeed(
             attempts: options?.attempts,
             nodes: options?.nodes,
             foldedAnswerRunIdByMessageId,
+            foldedCommentaryMessageIds,
+            foldAssistantCommentary: options?.foldAssistantCommentary,
             delegatedChildrenByRun,
             feed,
             restarts,

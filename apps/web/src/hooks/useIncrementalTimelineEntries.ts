@@ -9,6 +9,7 @@ import {
 function sameInput(left: TimelineEntriesInput, right: TimelineEntriesInput): boolean {
   return (
     left.visibleTurnItems === right.visibleTurnItems &&
+    left.foldAssistantCommentary === right.foldAssistantCommentary &&
     left.optimisticMessages === right.optimisticMessages &&
     left.anchoredMessages === right.anchoredMessages &&
     left.attachmentUrlById === right.attachmentUrlById &&

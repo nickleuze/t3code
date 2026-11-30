@@ -809,6 +809,13 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("timestamp clock locale system browser os 12 hour 24 hour")],
   },
   {
+    id: "fold-codex-commentary",
+    title: msg("Fold Codex commentary"),
+    to: "/settings/threads",
+    scope: "project",
+    searchTerms: [msg("assistant messages final answer work log")],
+  },
+  {
     id: "response-streaming",
     title: msg("Response streaming"),
     to: "/settings/threads",

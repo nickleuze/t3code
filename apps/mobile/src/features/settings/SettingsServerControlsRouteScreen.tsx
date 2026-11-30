@@ -64,6 +64,7 @@ const PAGE_PROJECT_KEYS: Record<SettingsPage, readonly ProjectScopedServerSettin
     "defaultThreadEnvMode",
     "defaultRuntimeMode",
     "responseStreamingMode",
+    "foldAssistantCommentary",
     "enableAgentBrowserAccess",
     "sidebarAutoSettleOnMerge",
     "sidebarAutoSettleAfterDays",
@@ -439,6 +440,20 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                     />
                   ))}
                 </SettingsSection>
+                {projectSelected ? (
+                  <SettingsSection title={gt("Messages")}>
+                    <SettingsSwitchRow
+                      icon="text.bubble"
+                      label={gt("Fold Codex commentary")}
+                      subtitle={gt(
+                        "Move completed Codex commentary to the work log once a final answer is available.",
+                      )}
+                      value={uniform("foldAssistantCommentary")}
+                      disabled={disabledFor("foldAssistantCommentary")}
+                      onValueChange={(value) => write({ foldAssistantCommentary: value })}
+                    />
+                  </SettingsSection>
+                ) : null}
                 <SettingsSection title={gt("Preview browser")}>
                   <SettingsSwitchRow
                     icon="globe"

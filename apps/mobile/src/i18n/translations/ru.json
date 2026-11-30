@@ -1587,7 +1587,6 @@
   "5469bba2f5569925": "Предложенный план",
   "c3a88348c14f8258": "План обновлён",
   "e5428a0daffa236c": "Сообщение пользователя",
-  "d732e1efc3ac87b0": "Сообщение ассистента",
   "6dc382b534e663f0": "{count, plural, one {{count} изменённый файл} few {{count} изменённых файла} many {{count} изменённых файлов} other {{count} изменённого файла}}",
   "cdb4f5dccb6476c3": "Выполнено {completed}/{total}",
   "5fcd6fa0ef3960d1": "Изменение файла",
@@ -5943,5 +5942,9 @@
   "f8cfb0a4af931a49": "Избранное",
   "47d674b1232b75b5": "{count, plural, =1 {Выполнен поиск пул-реквестов} few {Поиск пул-реквестов выполнен {count} раза} other {Поиск пул-реквестов выполнен {count} раз}}",
   "bd9130b2a7ca2500": "{count, plural, =1 {Была попытка поиска пул-реквестов} other {Попыток поиска пул-реквестов: {count}}}",
-  "f0dd2a6ab5be5bf0": "{status, select, inProgress {Поиск пул-реквестов} completed {Выполнен поиск пул-реквестов} failed {Не удалось выполнить поиск пул-реквестов} declined {Поиск пул-реквестов отклонён} stopped {Поиск пул-реквестов остановлен} other {Поиск пул-реквестов}}"
+  "f0dd2a6ab5be5bf0": "{status, select, inProgress {Поиск пул-реквестов} completed {Выполнен поиск пул-реквестов} failed {Не удалось выполнить поиск пул-реквестов} declined {Поиск пул-реквестов отклонён} stopped {Поиск пул-реквестов остановлен} other {Поиск пул-реквестов}}",
+  "fa290e280bb98126": "Assistant commentary",
+  "d8d67ff58a76913f": "Messages",
+  "96520bff14d067ce": "Fold Codex commentary",
+  "1312945de19f1a08": "Move completed Codex commentary to the work log once a final answer is available."
 }

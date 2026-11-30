@@ -55,6 +55,13 @@ it("drops theme defaults from a client's settings patch", () => {
   ).toEqual({ newWorktreesStartFromOrigin: false });
 });
 
+it("defaults commentary folding off and round-trips the project override", () => {
+  expect(decodeServerSettings({}).foldAssistantCommentary).toBe(false);
+  const patch = { projectSettingsOverrides: { project: { foldAssistantCommentary: true } } };
+  expect(decodeServerSettingsPatch(patch)).toEqual(patch);
+  expect(encodeServerSettings(decodeServerSettings(patch))).toMatchObject(patch);
+});
+
 describe("storage cleanup settings", () => {
   it("keeps cleanup disabled for existing installations", () => {
     expect(decodeServerSettings({}).worktreeCleanup).toBeNull();

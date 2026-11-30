@@ -309,6 +309,11 @@ export function useThreadComposerState(input: {
         : [];
     const feed = buildThreadFeed(selectedThreadVisibleTurnItems, {
       anchoredMessages: pendingCreation,
+      foldAssistantCommentary:
+        selectedThreadShell !== null &&
+        selectedEnvironmentRuntime?.serverConfig?.settings.projectSettingsOverrides[
+          selectedThreadShell.projectId
+        ]?.foldAssistantCommentary === true,
       attempts: selectedThreadAttempts,
       nodes: selectedThreadNodes,
       cache: feedCache,

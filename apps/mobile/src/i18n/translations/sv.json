@@ -1587,7 +1587,6 @@
   "5469bba2f5569925": "Föreslagen plan",
   "c3a88348c14f8258": "Planen uppdaterades",
   "e5428a0daffa236c": "Användarmeddelande",
-  "d732e1efc3ac87b0": "Assistentmeddelande",
   "6dc382b534e663f0": "{count, plural, one {{count} ändrad fil} other {{count} ändrade filer}}",
   "cdb4f5dccb6476c3": "{completed}/{total} slutförda",
   "5fcd6fa0ef3960d1": "Filändring",
@@ -5869,5 +5868,9 @@
   "f8cfb0a4af931a49": "Favoriter",
   "47d674b1232b75b5": "{count, plural, =1 {Sökte efter pull requests} other {Sökte efter pull requests {count} gånger}}",
   "bd9130b2a7ca2500": "{count, plural, =1 {Försökte söka efter pull requests} other {Försökte söka efter pull requests {count} gånger}}",
-  "f0dd2a6ab5be5bf0": "{status, select, inProgress {Söker efter pull requests} completed {Sökte efter pull requests} failed {Det gick inte att söka efter pull requests} declined {Sökning efter pull requests nekades} stopped {Sökning efter pull requests stoppades} other {Söker efter pull requests}}"
+  "f0dd2a6ab5be5bf0": "{status, select, inProgress {Söker efter pull requests} completed {Sökte efter pull requests} failed {Det gick inte att söka efter pull requests} declined {Sökning efter pull requests nekades} stopped {Sökning efter pull requests stoppades} other {Söker efter pull requests}}",
+  "fa290e280bb98126": "Assistant commentary",
+  "d8d67ff58a76913f": "Messages",
+  "96520bff14d067ce": "Fold Codex commentary",
+  "1312945de19f1a08": "Move completed Codex commentary to the work log once a final answer is available."
 }

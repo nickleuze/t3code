@@ -3706,7 +3706,13 @@ export default function ChatView(props: ChatViewProps) {
                   onRespondToApproval={onRespondToApprovalStable}
                   canOperateThread={canOperateThread}
                   threadDetailRef={routeThreadDetailRef}
-                  entriesInput={timelineEntriesInput}
+                  entriesInput={{
+                    ...timelineEntriesInput,
+                    foldAssistantCommentary:
+                      activeThreadProjectId !== undefined &&
+                      settings.projectSettingsOverrides[activeThreadProjectId]
+                        ?.foldAssistantCommentary === true,
+                  }}
                   draftEntries={isServerThread ? null : draftTimelineEntries}
                   activeThreadKey={activeThreadKey}
                   syncing={threadSyncPhase !== null}

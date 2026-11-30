@@ -3433,6 +3433,46 @@ it("keeps concurrent approvals actionable outside collapsed work and restores se
   await expect.element(screen.getByText("Open the current tab", { exact: true })).toBeVisible();
 });
 
+it("opens folded Codex commentary as full Markdown in the item inspector", async () => {
+  const updatedAt = DateTime.makeUnsafe(CREATED_AT);
+  const items = [
+    v2Item("assistant_message", {
+      id: "commentary-item",
+      messageId: MessageId.make("commentary"),
+      phase: "commentary",
+      streaming: false,
+      updatedAt,
+      text: "I’ll file this.\n\n**Full commentary detail.**",
+    }),
+    v2Item("assistant_message", {
+      id: "receipt-item",
+      messageId: MessageId.make("receipt"),
+      phase: "final_answer",
+      streaming: false,
+      updatedAt,
+      text: "Filed.",
+    }),
+  ];
+  const entries = deriveTimelineEntriesFromVisibleTurnItems({
+    visibleTurnItems: items,
+    optimisticMessages: [],
+    foldAssistantCommentary: true,
+  });
+  await using screen = await renderTimeline(entries);
+  await expect.element(screen.getByText("Filed.", { exact: true })).toBeVisible();
+  await expect.element(screen.getByText("Full commentary detail.")).not.toBeInTheDocument();
+  await screen.getByRole("button", { name: /^Worked for/ }).click();
+  await screen.getByRole("button", { name: "Assistant commentary" }).click();
+  await screen
+    .getByRole("region", { name: "Tool calls" })
+    .getByRole("button", { name: /I’ll file this/ })
+    .click();
+  const detail = screen.getByText("Full commentary detail.", { exact: true });
+  await expect.element(detail).toBeVisible();
+  expect(detail.element().closest('[data-v2-item-inspector="assistant_message"]')).not.toBeNull();
+  expect(detail.element().tagName).toBe("STRONG");
+});
+
 it("opens adjacent subagent previews without repeating the hover delay", async () => {
   const entries = ["Review implementation", "Check edge cases"].map((title, index) => ({
     kind: "event" as const,
