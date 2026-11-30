@@ -1,0 +1,63 @@
+# Fork features
+
+This fork (`nickleuze/t3code`, branch `nick/patches`) adds the features below to T3 Code. The other
+pages in this folder describe upstream T3 Code; where a feature here changes something they
+describe, this page wins. Fork documentation lives only on this page, so upstream's rewrites of
+the other pages never conflict with the fork.
+
+## Thread sorting
+
+- **Sort threads** (web and desktop): beside Search in the sidebar, order Active by **Last
+  activity**, **Last message**, or **Created**, or choose **Last returned** for the default. Each
+  mode remembers its own choice. For drag ordering within Active, turn the Working section off and
+  choose **Manual**.
+- **Settings → General → Sort by activity**: with the Working section off, orders the inbox by your
+  latest message or a finished turn.
+
+## Task board
+
+The task board shows every thread in a panel for its status: Needs you, Working, Failed, Waiting,
+Done, Snoozed, and Settled. Open it with the board button at the bottom of the sidebar or **Open
+task board** in the command palette. Click a card to open its thread; right-click it for the
+sidebar's thread menu.
+
+- **Arrange**: drag a panel by its header onto the side of another to move it, or onto its top or
+  bottom half to stack both in one column. Drag the line between stacked panels or a column's right
+  edge to resize; double-click it or press `Enter` on it to reset. Collapse a panel from its header.
+- **Keyboard**: focus anything in a panel and press `Alt` with an arrow key: up and down reorder a
+  stack, left and right move the panel to its own column or past the next one, and `Shift` stacks
+  it under the next column.
+- The arrangement is saved in this browser.
+
+## Project folders
+
+- **New project location**: **Settings → Threads → New projects → New project location** sets where
+  New project creates repositories (empty uses T3 home's projects folder). **Add project starts
+  in** sets the folder browser's starting location. Both belong to each environment, including when
+  you connect remotely.
+- **Areas**: when a host has the `projects` command installed (`~/.local/bin/projects`) and Areas in
+  `~/Projects/<area>/AREA.md`, New project also shows an **Area** list. Choosing an Area creates the
+  project in `~/Projects/<area>/<name>` with README, AGENTS, STATUS, TASKS and a Git repository.
+  Agents reach the same projects and their tasks through the `t3_area_*` tools; they can create,
+  update and archive projects but never create Areas.
+
+## GitHub account per project
+
+- **New Project** offers **GitHub account**: one of the GitHub CLI accounts signed in on the
+  project's environment. With **Create private repository on GitHub**, **GitHub repository owner**
+  picks that account or an organization visible to it.
+- To change it later, select the project in **Settings → Projects** or **Settings → Source control
+  & issues** and choose **GitHub account**. **Use environment account** follows the environment's
+  sign-in again.
+- On `github.com`, the project's pull requests and issues then use that signed-in `gh` account
+  instead of the environment's account or token. Git push and pull still use the repository's Git
+  credentials. When two projects share a repository, the one that chose an account reads it.
+- **Publish Repository** on GitHub.com can publish under an organization: choose it under **GitHub
+  repository owner** or enter its `owner/repo` path in **Repository**.
+
+## Updates
+
+- Fork releases come from this repository and update through the app's built-in updater. The update
+  notes list every upstream release since the installed one.
+- **Update everything** on the MacBook also updates connected machines that run an older fork build,
+  including one on the same upstream version.
