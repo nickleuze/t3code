@@ -1,7 +1,10 @@
 import type {
   AssetResource,
+  MessageId,
+  OrchestrationV2ProjectedTurnItem,
   OrchestrationV2FileSearchResult,
   OrchestrationV2TurnItem,
+  RunId,
 } from "@t3tools/contracts";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { commandItemOutput } from "@t3tools/shared/commandOutput";
@@ -400,8 +403,33 @@ export function turnItemOutputImages(
   }));
 }
 
+export function foldableCommentaryMessageIds(
+  rows: ReadonlyArray<OrchestrationV2ProjectedTurnItem>,
+): ReadonlySet<MessageId> {
+  const answeredTurns = new Set<RunId>();
+  const folded = new Set<MessageId>();
+  for (let index = rows.length - 1; index >= 0; index -= 1) {
+    const { item } = rows[index]!;
+    if (
+      item.type !== "assistant_message" ||
+      (item.phase !== "commentary" && item.phase !== "final_answer") ||
+      item.status !== "completed" ||
+      item.streaming ||
+      item.runId === null ||
+      item.textOmitted ||
+      !item.text.trim()
+    ) {
+      continue;
+    }
+    if (item.phase === "final_answer") answeredTurns.add(item.runId);
+    if (item.phase === "commentary" && answeredTurns.has(item.runId)) folded.add(item.messageId);
+  }
+  return folded;
+}
+
 export function turnItemHasDetail(item: OrchestrationV2TurnItem): boolean {
   switch (item.type) {
+    case "assistant_message":
     case "reasoning":
       return item.text.trim().length > 0;
     case "command_execution":

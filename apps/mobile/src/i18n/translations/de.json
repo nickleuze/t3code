@@ -1587,7 +1587,6 @@
   "5469bba2f5569925": "Vorgeschlagener Plan",
   "c3a88348c14f8258": "Plan aktualisiert",
   "e5428a0daffa236c": "Benutzernachricht",
-  "d732e1efc3ac87b0": "Assistentennachricht",
   "6dc382b534e663f0": "{count, plural, one {{count} geänderte Datei} other {{count} geänderte Dateien}}",
   "cdb4f5dccb6476c3": "{completed}/{total} abgeschlossen",
   "5fcd6fa0ef3960d1": "Dateiänderung",
@@ -5869,5 +5868,9 @@
   "f8cfb0a4af931a49": "Favoriten",
   "47d674b1232b75b5": "{count, plural, =1 {Pull Requests gesucht} other {{count}-mal nach Pull Requests gesucht}}",
   "bd9130b2a7ca2500": "{count, plural, =1 {Versucht, nach Pull Requests zu suchen} other {{count}-mal versucht, nach Pull Requests zu suchen}}",
-  "f0dd2a6ab5be5bf0": "{status, select, inProgress {Pull Requests werden gesucht} completed {Pull Requests gesucht} failed {Suche nach Pull Requests fehlgeschlagen} declined {Suche nach Pull Requests abgelehnt} stopped {Suche nach Pull Requests beendet} other {Pull Requests werden gesucht}}"
+  "f0dd2a6ab5be5bf0": "{status, select, inProgress {Pull Requests werden gesucht} completed {Pull Requests gesucht} failed {Suche nach Pull Requests fehlgeschlagen} declined {Suche nach Pull Requests abgelehnt} stopped {Suche nach Pull Requests beendet} other {Pull Requests werden gesucht}}",
+  "fa290e280bb98126": "Assistant commentary",
+  "d8d67ff58a76913f": "Messages",
+  "96520bff14d067ce": "Fold Codex commentary",
+  "1312945de19f1a08": "Move completed Codex commentary to the work log once a final answer is available."
 }

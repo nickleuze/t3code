@@ -779,7 +779,7 @@ interface SupersededAttemptFold {
   readonly hiddenEntryIds: ReadonlySet<string>;
 }
 
-// Only an explicit final phase proves a reply cut short by steering was an answer.
+// An explicit final phase proves a steered reply was an answer. Keep phased messages the commentary setting left in the conversation.
 function retainedAssistantReplyEntryIds(
   timelineEntries: ReadonlyArray<TimelineEntry>,
 ): ReadonlySet<string> {
@@ -788,8 +788,9 @@ function retainedAssistantReplyEntryIds(
   for (const entry of timelineEntries) {
     if (
       entry.kind === "message" &&
-      entry.projectedItem?.item.type === "assistant_message" &&
-      entry.projectedItem.item.phase === "final_answer"
+      (entry.keepInConversation ||
+        (entry.projectedItem?.item.type === "assistant_message" &&
+          entry.projectedItem.item.phase === "final_answer"))
     )
       replyEntryIds.add(entry.id);
 

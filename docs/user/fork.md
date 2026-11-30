@@ -60,6 +60,16 @@ sidebar's thread menu.
 - **Publish Repository** on GitHub.com can publish under an organization: choose it under **GitHub
   repository owner** or enter its `owner/repo` path in **Repository**.
 
+## Fold Codex commentary
+
+In **Settings → Threads**, select a project and turn on **Fold Codex commentary**.
+Once Codex finishes a turn with a final answer, earlier completed commentary from
+that turn moves into the work log. Expand its row to read the full text. Partial
+answers and commentary from turns without a final answer stay in the conversation.
+
+This starts off for every project. Turn the switch off to bring commentary back
+into the conversation on desktop and iOS.
+
 ## Updates
 
 - Fork releases come from this repository and update through the app's built-in updater. The update

@@ -14,6 +14,7 @@ import {
   type OrchestrationV2ProjectedTurnItem,
   type OrchestrationV2TurnItem,
 } from "@t3tools/contracts";
+import { restoreTurnItemBodies } from "@t3tools/shared/orchestrationV2DedupedBodies";
 import { summarizeToolGroup } from "@t3tools/client-runtime/work-log/presentation";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
@@ -33,6 +34,76 @@ import {
 const threadId = ThreadId.make("thread-1");
 const sourceThreadId = ThreadId.make("thread-source");
 const runId = RunId.make("run-1");
+
+it("updates cached feeds and opens the restored commentary text in the work log", () => {
+  const text = "I’ll file this.\n\nThe second paragraph is in the detail.";
+  const commentary = {
+    ...base("commentary", "2026-06-20T00:00:02.000Z", 1),
+    type: "assistant_message",
+    phase: "commentary",
+    messageId: MessageId.make("intent"),
+    text: "",
+    textOmitted: true,
+    streaming: false,
+  } as const;
+  const restored = restoreTurnItemBodies(commentary, {
+    messageText: () => text,
+    checkpointFiles: () => undefined,
+    subagent: () => undefined,
+  });
+  const receipt = {
+    ...base("final", "2026-06-20T00:00:03.000Z", 2),
+    type: "assistant_message",
+    phase: "final_answer",
+    messageId: MessageId.make("receipt"),
+    text: "Filed.",
+    streaming: false,
+  } as const;
+  const prefix = [projected(userMessage(), 0), projected(restored, 1)];
+  const items = [...prefix, projected(receipt, 2)];
+  const cache = createThreadFeedCache();
+  const optedIn = { cache, foldAssistantCommentary: true };
+  expect(buildThreadFeed(prefix, optedIn).map((entry) => entry.type)).toEqual([
+    "message",
+    "message",
+  ]);
+  const feed = buildThreadFeed(items, optedIn);
+  const latestRun = {
+    runId,
+    status: "completed",
+    startedAt: "2026-06-20T00:00:01.000Z",
+    completedAt: "2026-06-20T00:00:03.000Z",
+  } as const;
+  const collapsed = deriveThreadFeedPresentation(feed, latestRun, new Set());
+  expect(collapsed.map((entry) => entry.type)).toEqual(["message", "run-fold", "message"]);
+  expect(collapsed.at(-1)).toMatchObject({ message: { text: receipt.text } });
+  const openedRun = deriveThreadFeedPresentation(feed, latestRun, new Set([runId]));
+  const [activity] = openedRun.flatMap((entry) =>
+    entry.type === "activity-group" ? entry.activities : [],
+  );
+  expect(activity?.canExpand).toBe(true);
+  expect(activity?.getFullDetail()).toBe(text);
+  expect(buildThreadFeed(items, { cache }).map((entry) => entry.type)).toEqual([
+    "message",
+    "message",
+    "message",
+  ]);
+  for (const item of [
+    { ...receipt, text: "" },
+    { ...receipt, status: "interrupted" } as const,
+    { ...receipt, phase: "partial_answer" } as const,
+  ]) {
+    const feed = buildThreadFeed([...prefix, projected(item, 2)], optedIn);
+    const collapsed = deriveThreadFeedPresentation(feed, latestRun, new Set());
+    expect(collapsed).toContainEqual(
+      expect.objectContaining({
+        type: "message",
+        message: expect.objectContaining({ id: commentary.messageId, text }),
+      }),
+    );
+    expect(collapsed.some((entry) => entry.type === "run-fold")).toBe(false);
+  }
+});
 
 it.each(["info", "warning", "error", undefined] as const)(
   "renders %s system notice severity",

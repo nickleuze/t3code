@@ -1195,6 +1195,84 @@ describe("native provider presentation in the v2 timeline", () => {
     item,
   });
 
+  it("moves commentary to work only after a later final answer in the same turn", () => {
+    const commentary = {
+      ...base,
+      type: "assistant_message",
+      phase: "commentary",
+      messageId: MessageId.make("intent"),
+      text: "I’ll file this.",
+      streaming: false,
+    } as const;
+    const receipt = {
+      ...commentary,
+      id: TurnItemId.make("receipt-item"),
+      messageId: MessageId.make("receipt"),
+      phase: "final_answer",
+      text: "Filed.",
+    } as const;
+    const partial = {
+      ...commentary,
+      id: TurnItemId.make("partial-item"),
+      messageId: MessageId.make("partial"),
+      phase: "partial_answer",
+      text: "One item is already filed.",
+    } as const;
+    const input = {
+      visibleTurnItems: [visible(commentary), visible(partial)],
+      optimisticMessages: [],
+    };
+    expect(
+      deriveTimelineEntriesFromVisibleTurnItems({
+        ...input,
+        visibleTurnItems: [...input.visibleTurnItems, visible(receipt)],
+      }).map((entry) => entry.kind),
+    ).toEqual(["message", "message", "message"]);
+
+    const optedIn = { ...input, foldAssistantCommentary: true };
+    const beforeReply = deriveTimelineEntriesFromVisibleTurnItemsWithState(optedIn);
+    const withReply = deriveTimelineEntriesFromVisibleTurnItemsWithState(
+      { ...optedIn, visibleTurnItems: [...input.visibleTurnItems, visible(receipt)] },
+      beforeReply,
+    );
+    expect(withReply.entries).toMatchObject([
+      { kind: "work", entry: { label: "Assistant commentary", detail: commentary.text } },
+      { kind: "message", message: { text: partial.text } },
+      { kind: "message", message: { text: receipt.text } },
+    ]);
+
+    const timeline = (timelineEntries: TimelineEntry[]) =>
+      deriveMessagesTimelineRows({
+        timelineEntries,
+        isWorking: false,
+        turnDiffSummaries: [],
+        supportsConversationRollback: false,
+      });
+    expect(timeline(withReply.entries).map((row) => row.id)).toEqual([
+      `turn-fold:${base.runId}`,
+      partial.messageId,
+      receipt.messageId,
+    ]);
+    for (const unusableReply of [
+      { ...receipt, text: "  " },
+      { ...receipt, text: "", textOmitted: true } as const,
+      { ...receipt, status: "interrupted" } as const,
+      { ...receipt, status: "running", streaming: true } as const,
+      { ...receipt, runId: RunId.make("other-turn") },
+    ]) {
+      const { entries } = deriveTimelineEntriesFromVisibleTurnItemsWithState(
+        { ...optedIn, visibleTurnItems: [...input.visibleTurnItems, visible(unusableReply)] },
+        withReply,
+      );
+      expect(timeline(entries).map((row) => row.id)).toContain(commentary.messageId);
+    }
+    const earlierFinal = deriveTimelineEntriesFromVisibleTurnItems({
+      ...optedIn,
+      visibleTurnItems: [visible(receipt), ...input.visibleTurnItems],
+    });
+    expect(earlierFinal.map((entry) => entry.kind)).toEqual(["message", "message", "message"]);
+  });
+
   it("keeps async answers in the question row, including incrementally appended replies", () => {
     const requestId = RuntimeRequestId.make("question");
     const question: OrchestrationV2TurnItem = {

@@ -1991,6 +1991,7 @@ export function ThreadsSettingsPanel() {
   const environmentId = environment?.environmentId ?? null;
   const hasServerTargets = connectedEnvironments.length > 0;
   const mixedResponseStreamingMode = useScopedSettingsMixed(["responseStreamingMode"]);
+  const mixedAssistantCommentary = useScopedSettingsMixed(["foldAssistantCommentary"]);
   const providersByEnvironment = useEnvironmentProviders();
   const serverProviders =
     (environment?.serverConfig
@@ -2396,6 +2397,25 @@ export function ThreadsSettingsPanel() {
             )
           }
         />
+        {isProjectScope ? (
+          <SettingsRow
+            serverScoped
+            settingKeys={["foldAssistantCommentary"]}
+            {...setting("fold-codex-commentary")}
+            mixed={mixedAssistantCommentary}
+            description={gt(
+              "Move completed Codex commentary to the work log once a final answer is available.",
+            )}
+            control={
+              <Switch
+                aria-label={gt("Fold Codex commentary")}
+                mixed={mixedAssistantCommentary}
+                checked={!mixedAssistantCommentary && settings.foldAssistantCommentary}
+                onCheckedChange={(enabled) => updateSettings({ foldAssistantCommentary: enabled })}
+              />
+            }
+          />
+        ) : null}
         <AdvancedSettings
           targetIds={[setting("thread-title-instructions").id, setting("response-streaming").id]}
         >

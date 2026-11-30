@@ -21,7 +21,10 @@ import { extractToolActivityPresentation } from "@t3tools/client-runtime/work-lo
 import { classifyToolActivity, collectToolFilePaths } from "@t3tools/shared/toolActivity";
 import { formatReadToolLabel, formatSearchToolLabel } from "@t3tools/shared/toolActivityCopy";
 import type { HtmlRenderReference } from "@t3tools/shared/htmlRender";
-import { turnItemDetailRevision } from "@t3tools/client-runtime/work-log/item-detail";
+import {
+  foldableCommentaryMessageIds,
+  turnItemDetailRevision,
+} from "@t3tools/client-runtime/work-log/item-detail";
 import type { McpAppReference } from "@t3tools/shared/mcpApp";
 import {
   htmlRenderFromToolItem,
@@ -111,6 +114,7 @@ export type TimelineEntry = (
       readonly kind: "message";
       readonly createdAt: string;
       readonly message: ChatMessage;
+      readonly keepInConversation?: true;
       readonly projectedItem?: OrchestrationV2ProjectedTurnItem;
     }
   | {
@@ -421,6 +425,8 @@ function projectedWorkEntry(
         sourceActivityKind: "context-compaction",
         ...(item.summary ? { detail: item.summary } : {}),
       };
+    case "assistant_message":
+      return { ...common, label: resolve(msg("Assistant commentary")), detail: item.text };
     case "reasoning":
       return {
         ...common,
@@ -566,6 +572,7 @@ function projectedWorkEntry(
 export interface TimelineEntriesInput {
   readonly visibleTurnItems: ReadonlyArray<OrchestrationV2ProjectedTurnItem>;
   readonly optimisticMessages: ReadonlyArray<ChatMessage>;
+  readonly foldAssistantCommentary?: boolean;
   readonly anchoredMessages?: ReadonlyArray<ChatMessage>;
   readonly attachmentUrlById?: ReadonlyMap<string, string>;
   readonly attempts?: ReadonlyArray<OrchestrationV2RunAttempt>;
@@ -582,7 +589,10 @@ export interface TimelineEntriesProjection {
 export function deriveTimelineEntriesFromVisibleTurnItems(
   input: TimelineEntriesInput,
 ): TimelineEntry[] {
-  const committedMessageIds = new Set<string>();
+  const foldedCommentary = input.foldAssistantCommentary
+    ? foldableCommentaryMessageIds(input.visibleTurnItems)
+    : undefined;
+  const committedMessageIds = new Set<string>(foldedCommentary);
   const entries: TimelineEntry[] = [];
   const attemptByRootNodeId = new Map(
     (input.attempts ?? []).map((attempt) => [attempt.rootNodeId, attempt] as const),
@@ -652,7 +662,10 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
       });
       continue;
     }
-    if (item.type === "user_message" || item.type === "assistant_message") {
+    if (
+      item.type === "user_message" ||
+      (item.type === "assistant_message" && !foldedCommentary?.has(item.messageId))
+    ) {
       const message: ChatMessage = {
         id: item.messageId,
         role: item.type === "user_message" ? "user" : "assistant",
@@ -690,6 +703,11 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
         kind: "message",
         createdAt,
         message,
+        ...(input.foldAssistantCommentary &&
+        item.type === "assistant_message" &&
+        (item.phase === "commentary" || item.phase === "partial_answer")
+          ? { keepInConversation: true }
+          : {}),
         projectedItem: row,
         ...attemptMetadata,
       });
@@ -992,6 +1010,7 @@ function reuseTimelineEntries(
 ): TimelineEntry[] | null {
   const before = previous.input;
   if (
+    input.foldAssistantCommentary !== before.foldAssistantCommentary ||
     input.visibleTurnItems.length < before.visibleTurnItems.length ||
     !shallow(input.optimisticMessages, before.optimisticMessages) ||
     !shallow(input.anchoredMessages, before.anchoredMessages) ||
@@ -1011,13 +1030,17 @@ function reuseTimelineEntries(
   ) {
     return null;
   }
-  // Answer rows can replace a message already present in the retained prefix.
+  // Answers and final replies can replace a message already present in the retained prefix.
   if (
     appended &&
     input.visibleTurnItems
       .slice(before.visibleTurnItems.length)
       .some(
         ({ item }) =>
+          (input.foldAssistantCommentary &&
+            item.type === "assistant_message" &&
+            item.phase === "final_answer" &&
+            !item.streaming) ||
           (item.type === "user_input_request" && item.questionAnswer !== undefined) ||
           (item.type === "user_message" && item.messageId.startsWith("async-answer:")),
       )

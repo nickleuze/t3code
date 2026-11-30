@@ -1587,7 +1587,6 @@
   "5469bba2f5569925": "Plano proposto",
   "c3a88348c14f8258": "Plano atualizado",
   "e5428a0daffa236c": "Mensagem do usuário",
-  "d732e1efc3ac87b0": "Mensagem do assistente",
   "6dc382b534e663f0": "{count, plural, one {{count} arquivo alterado} other {{count} arquivos alterados}}",
   "cdb4f5dccb6476c3": "{completed}/{total} concluídos",
   "5fcd6fa0ef3960d1": "Alteração de arquivo",
@@ -5863,5 +5862,9 @@
   "f8cfb0a4af931a49": "Favoritos",
   "47d674b1232b75b5": "{count, plural, =1 {Pull requests buscados} other {Pull requests buscados {count} vezes}}",
   "bd9130b2a7ca2500": "{count, plural, =1 {Tentou buscar pull requests} other {Tentou buscar pull requests {count} vezes}}",
-  "f0dd2a6ab5be5bf0": "{status, select, inProgress {Buscando pull requests} completed {Pull requests buscados} failed {Falha ao buscar pull requests} declined {Busca de pull requests recusada} stopped {Busca de pull requests interrompida} other {Buscando pull requests}}"
+  "f0dd2a6ab5be5bf0": "{status, select, inProgress {Buscando pull requests} completed {Pull requests buscados} failed {Falha ao buscar pull requests} declined {Busca de pull requests recusada} stopped {Busca de pull requests interrompida} other {Buscando pull requests}}",
+  "fa290e280bb98126": "Assistant commentary",
+  "d8d67ff58a76913f": "Messages",
+  "96520bff14d067ce": "Fold Codex commentary",
+  "1312945de19f1a08": "Move completed Codex commentary to the work log once a final answer is available."
 }
