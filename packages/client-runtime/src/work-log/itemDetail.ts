@@ -220,6 +220,22 @@ export function turnItemOutputImages(
   }));
 }
 
+export function isCompletedAssistantCommentary(item: OrchestrationV2TurnItem): item is Extract<
+  OrchestrationV2TurnItem,
+  { type: "assistant_message" }
+> & {
+  phase: "commentary";
+  status: "completed";
+  streaming: false;
+} {
+  return (
+    item.type === "assistant_message" &&
+    item.phase === "commentary" &&
+    item.status === "completed" &&
+    !item.streaming
+  );
+}
+
 /**
  * Whether expanding the item shows anything. Rows without content must not
  * offer a disclosure, otherwise they open to an empty panel.
@@ -227,6 +243,7 @@ export function turnItemOutputImages(
 export function turnItemHasDetail(item: OrchestrationV2TurnItem): boolean {
   switch (item.type) {
     case "reasoning":
+    case "assistant_message":
       return item.text.trim().length > 0;
     case "command_execution":
       return (

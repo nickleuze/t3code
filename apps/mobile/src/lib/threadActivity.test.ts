@@ -43,6 +43,59 @@ const threadId = ThreadId.make("thread-1");
 const sourceThreadId = ThreadId.make("thread-source");
 const runId = RunId.make("run-1");
 
+it("folds completed Codex commentary into the work log only when enabled", () => {
+  const commentary = {
+    ...base("commentary", "2026-06-20T00:00:02.000Z", 1),
+    type: "assistant_message",
+    phase: "commentary",
+    messageId: MessageId.make("intent"),
+    text: "I’ll file this.",
+    streaming: false,
+  } as const;
+  const receipt = {
+    ...commentary,
+    ...base("final", "2026-06-20T00:00:03.000Z", 2),
+    phase: "final_answer",
+    messageId: MessageId.make("receipt"),
+    text: "Filed.",
+  } as const;
+  const items = [projected(userMessage(), 0), projected(commentary, 1), projected(receipt, 2)];
+  expect(buildThreadFeed(items).map((entry) => entry.type)).toEqual([
+    "message",
+    "message",
+    "message",
+  ]);
+  const feed = buildThreadFeed(items, { foldAssistantCommentary: true });
+  const latestRun = {
+    runId,
+    status: "completed",
+    startedAt: "2026-06-20T00:00:01.000Z",
+    completedAt: "2026-06-20T00:00:03.000Z",
+  } as const;
+  const collapsed = deriveThreadFeedPresentation(feed, latestRun, new Set());
+  expect(collapsed.map((entry) => entry.type)).toEqual(["message", "run-fold", "message"]);
+  expect(collapsed.at(-1)).toMatchObject({ message: { text: receipt.text } });
+  const openedRun = deriveThreadFeedPresentation(feed, latestRun, new Set([runId]));
+  const work = openedRun.find((entry) => entry.type === "work-toggle");
+  expect(work).toBeDefined();
+  const expanded = deriveThreadFeedPresentation(
+    feed,
+    latestRun,
+    new Set([runId]),
+    new Set(work ? [work.groupId] : []),
+  );
+  const [activity] = expanded.flatMap((entry) =>
+    entry.type === "activity-group" ? entry.activities : [],
+  );
+  expect(activity?.canExpand).toBe(true);
+  expect(activity?.getFullDetail()).toBe(commentary.text);
+  expect(buildThreadFeed(items).map((entry) => entry.type)).toEqual([
+    "message",
+    "message",
+    "message",
+  ]);
+});
+
 it("keeps historical plan detail accessible from its paged turn item", () => {
   const item = {
     ...base("historical-plan", "2026-08-29T00:00:00.000Z", 1),

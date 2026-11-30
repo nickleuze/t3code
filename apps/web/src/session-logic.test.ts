@@ -998,6 +998,64 @@ describe("native provider presentation in the v2 timeline", () => {
     item,
   });
 
+  it("folds completed Codex commentary into work only for opted-in threads", () => {
+    const commentary = {
+      ...base,
+      type: "assistant_message",
+      phase: "commentary",
+      messageId: MessageId.make("intent"),
+      text: "I’ll file this.",
+      streaming: false,
+    } as const;
+    const receipt = {
+      ...commentary,
+      id: TurnItemId.make("receipt-item"),
+      messageId: MessageId.make("receipt"),
+      phase: "final_answer",
+      text: "Filed.",
+    } as const;
+    const input = {
+      visibleTurnItems: [visible(commentary), visible(receipt)],
+      optimisticMessages: [],
+    };
+    const optsOut = deriveTimelineEntriesFromVisibleTurnItemsWithState(input);
+    expect(optsOut.entries.map((entry) => entry.kind)).toEqual(["message", "message"]);
+    const optsIn = deriveTimelineEntriesFromVisibleTurnItemsWithState(
+      { ...input, foldAssistantCommentary: true },
+      optsOut,
+    );
+    expect(optsIn.entries).toMatchObject([
+      { kind: "work", entry: { label: "Assistant commentary", detail: commentary.text } },
+      { kind: "message", message: { text: receipt.text } },
+    ]);
+
+    const collapsed = deriveMessagesTimelineRows({
+      timelineEntries: optsIn.entries,
+      latestRun: {
+        runId: base.runId,
+        status: "completed",
+        startedAt: DateTime.formatIso(timestamp),
+        completedAt: DateTime.formatIso(timestamp),
+      },
+      isWorking: false,
+      activeTurnStartedAt: null,
+      turnDiffSummaries: [],
+      supportsConversationRollback: false,
+    });
+    expect(collapsed.map((row) => row.kind)).toEqual(["turn-fold", "message"]);
+
+    const { phase: _phase, ...legacy } = commentary;
+    const visibleMessages = deriveTimelineEntriesFromVisibleTurnItems({
+      ...input,
+      foldAssistantCommentary: true,
+      visibleTurnItems: [
+        visible(legacy),
+        visible({ ...commentary, status: "running", streaming: true }),
+      ],
+    });
+    expect(visibleMessages.map((entry) => entry.kind)).toEqual(["message", "message"]);
+  });
+
   it("keeps async answers in the question row, including incrementally appended replies", () => {
     const requestId = RuntimeRequestId.make("question");
     const question: OrchestrationV2TurnItem = {

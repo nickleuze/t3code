@@ -18,6 +18,7 @@ import { Alert } from "react-native";
 import {
   CommandId,
   DEFAULT_PROVIDER_INTERACTION_MODE,
+  DEFAULT_SERVER_SETTINGS,
   MessageId,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
@@ -36,6 +37,7 @@ import {
   type CodexFeedbackSubmission,
 } from "@t3tools/client-runtime/state/threads";
 import { resolveThreadWorkingStartedAt } from "@t3tools/client-runtime/state/models";
+import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { upgradeLegacyContextMessage } from "@t3tools/shared/composerContextLegacy";
 import { composerContextSendBlockReason, reidentifyComposerContext } from "../lib/composerContext";
 import { uuidv4 } from "../lib/uuid";
@@ -254,6 +256,14 @@ export function useThreadComposerState() {
     },
     [selectedThreadKey],
   );
+  const environmentSettings = selectedEnvironmentRuntime?.serverConfig?.settings;
+  const projectId = selectedThreadShell?.projectId ?? null;
+  const foldAssistantCommentary = useMemo(
+    () =>
+      resolveProjectSettings(environmentSettings ?? DEFAULT_SERVER_SETTINGS, projectId).settings
+        .foldAssistantCommentary,
+    [environmentSettings, projectId],
+  );
   const selectedThreadMessages = selectedThreadProjection?.projection.messages;
   const selectedThreadAttempts = selectedThreadProjection?.projection.attempts;
   const selectedThreadNodes = selectedThreadProjection?.projection.nodes;
@@ -270,6 +280,7 @@ export function useThreadComposerState() {
         : [];
     const feed = buildThreadFeed(selectedThreadVisibleTurnItems, {
       anchoredMessages: pendingCreation,
+      foldAssistantCommentary,
       attempts: selectedThreadAttempts,
       nodes: selectedThreadNodes,
     });
@@ -287,6 +298,7 @@ export function useThreadComposerState() {
     selectedThreadAttempts,
     selectedThreadNodes,
     selectedThreadVisibleTurnItems,
+    foldAssistantCommentary,
     pendingCreationMessage,
     selectedThreadKey,
     selectedThreadQueuedMessages,

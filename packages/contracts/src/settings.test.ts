@@ -54,6 +54,13 @@ describe("ServerSettings response streaming", () => {
     },
   );
 
+  it("keeps commentary folding off by default and persists a project opt-in", () => {
+    expect(decodeServerSettings({}).foldAssistantCommentary).toBe(false);
+    const input = { projectSettingsOverrides: { project: { foldAssistantCommentary: true } } };
+    expect(encodeServerSettings(decodeServerSettings(input))).toMatchObject(input);
+    expect(decodeServerSettingsPatch(input)).toEqual(input);
+  });
+
   it.each(["token", "unsupported"])("rejects %s in settings snapshots and writes", (mode) => {
     for (const input of [
       { responseStreamingMode: mode },

@@ -58,7 +58,11 @@ const PAGE_PROJECT_KEYS: Record<SettingsPage, readonly ProjectScopedServerSettin
     "branchNamePrefix",
     "branchNameInstructions",
   ],
-  "agent-behavior": ["responseStreamingMode", "enableAgentBrowserAccess"],
+  "agent-behavior": [
+    "responseStreamingMode",
+    "enableAgentBrowserAccess",
+    "foldAssistantCommentary",
+  ],
   maintenance: ["continueThreadsAfterServerUpdate"],
 };
 
@@ -413,6 +417,18 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                       />
                     ))}
                   </SettingsSection>
+                  {projectSelected ? (
+                    <SettingsSection title="Messages">
+                      <SettingsSwitchRow
+                        icon="text.bubble"
+                        label="Fold Codex commentary"
+                        subtitle="Move completed Codex commentary to the work log."
+                        value={uniform("foldAssistantCommentary")}
+                        disabled={disabledFor("foldAssistantCommentary")}
+                        onValueChange={(value) => write({ foldAssistantCommentary: value })}
+                      />
+                    </SettingsSection>
+                  ) : null}
                   <SettingsSection title="Preview browser">
                     <SettingsSwitchRow
                       icon="globe"

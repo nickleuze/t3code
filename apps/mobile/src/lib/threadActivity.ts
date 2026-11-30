@@ -9,6 +9,7 @@ import { isLiveSubagentTurnItem } from "@t3tools/client-runtime/state/subagentRu
 import { extractToolActivityPresentation } from "@t3tools/client-runtime/work-log/tool-presentation";
 import {
   turnItemDetailRevision,
+  isCompletedAssistantCommentary,
   turnItemHasDetail,
   turnItemNeedsDetailFetch,
 } from "@t3tools/client-runtime/work-log/item-detail";
@@ -258,6 +259,7 @@ function compactWorkEntryText(value: string): string {
 
 /** Expanded work rows keep their detail while compact rows show a stable one-line label. */
 export function workEntryRowLabel(entry: WorkLogPresentationEntry, expanded = false): string {
+  if (entry.itemType === "assistant_message") return entry.label;
   if (expanded && entry.itemType === "reasoning")
     return entry.toolLifecycleStatus === "inProgress" ? "Thinking" : "Thought";
   const presentation = resolveWorkEntryToolPresentation(entry);
@@ -305,6 +307,7 @@ const projectedEntriesCache = new WeakMap<
   OrchestrationV2ProjectedTurnItem,
   {
     readonly attemptId: RunAttemptId | null;
+    readonly foldedCommentary: boolean;
     readonly entry: RawThreadFeedEntry;
   }
 >();
@@ -656,7 +659,7 @@ function itemSummary(
     case "user_message":
       return "User message";
     case "assistant_message":
-      return "Assistant message";
+      return "Assistant commentary";
   }
 }
 
@@ -819,7 +822,9 @@ function toFeedActivity(
       ? readPaths.join("\n") || null
       : item.type === "notification"
         ? item.detail?.trim() || null
-        : formatItemFullDetail(row, item),
+        : item.type === "assistant_message"
+          ? item.text
+          : formatItemFullDetail(row, item),
   );
   const getCopyText = memoizeValue(() =>
     [summary, detail, getFullDetail()]
@@ -1728,6 +1733,7 @@ export function buildThreadFeed(
   visibleTurnItems: ReadonlyArray<OrchestrationV2ProjectedTurnItem>,
   options?: {
     readonly anchoredMessages?: ReadonlyArray<LocalThreadMessage>;
+    readonly foldAssistantCommentary?: boolean;
     readonly attempts?: ReadonlyArray<OrchestrationV2RunAttempt>;
     readonly nodes?: ReadonlyArray<OrchestrationV2ExecutionNode>;
   },
@@ -1771,8 +1777,11 @@ export function buildThreadFeed(
       continue;
     }
     const attemptId = resolveAttemptId(item);
+    const foldedCommentary =
+      options?.foldAssistantCommentary === true && isCompletedAssistantCommentary(item);
+    if (foldedCommentary) foldedAnswerMessageIds.add(item.messageId);
     const cached = projectedEntriesCache.get(row);
-    if (cached?.attemptId === attemptId) {
+    if (cached?.attemptId === attemptId && cached.foldedCommentary === foldedCommentary) {
       entries.push(cached.entry);
       continue;
     }
@@ -1790,7 +1799,7 @@ export function buildThreadFeed(
         runId: item.runId,
         render,
       };
-      projectedEntriesCache.set(row, { attemptId, entry });
+      projectedEntriesCache.set(row, { attemptId, foldedCommentary, entry });
       entries.push(entry);
       continue;
     }
@@ -1809,11 +1818,11 @@ export function buildThreadFeed(
         revision: turnItemDetailRevision(item),
         app,
       };
-      projectedEntriesCache.set(row, { attemptId, entry });
+      projectedEntriesCache.set(row, { attemptId, foldedCommentary, entry });
       entries.push(entry);
       continue;
     }
-    if (item.type === "user_message" || item.type === "assistant_message") {
+    if (item.type === "user_message" || (item.type === "assistant_message" && !foldedCommentary)) {
       const updatedAt = DateTime.formatIso(item.updatedAt);
       const entry: RawThreadFeedEntry = {
         type: "message",
@@ -1843,7 +1852,7 @@ export function buildThreadFeed(
           projectedItem: row,
         },
       };
-      projectedEntriesCache.set(row, { attemptId, entry });
+      projectedEntriesCache.set(row, { attemptId, foldedCommentary, entry });
       entries.push(entry);
       continue;
     }
@@ -1855,7 +1864,7 @@ export function buildThreadFeed(
       runId: item.runId,
       activity,
     };
-    projectedEntriesCache.set(row, { attemptId, entry });
+    projectedEntriesCache.set(row, { attemptId, foldedCommentary, entry });
     entries.push(entry);
   }
   const retainedMessageIds = new Set([

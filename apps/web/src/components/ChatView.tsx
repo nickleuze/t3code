@@ -3924,6 +3924,7 @@ export default function ChatView(props: ChatViewProps) {
     const projection = deriveTimelineEntriesFromVisibleTurnItemsWithState(
       {
         visibleTurnItems: serverVisibleTurnItems,
+        foldAssistantCommentary: activeProjectSettings.settings.foldAssistantCommentary,
         optimisticMessages: optimisticUserMessages,
         anchoredMessages: anchoredTimelineMessages,
         attachmentUrlById: timelineAttachmentUrlById,
@@ -3941,6 +3942,7 @@ export default function ChatView(props: ChatViewProps) {
     return projection.entries;
   }, [
     activeThreadKey,
+    activeProjectSettings.settings.foldAssistantCommentary,
     anchoredTimelineMessages,
     optimisticUserMessages,
     serverVisibleTurnItems,

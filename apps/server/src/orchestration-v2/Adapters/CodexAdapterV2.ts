@@ -1125,10 +1125,13 @@ interface ActiveCodexTurnContext {
   // Item positions allocated in this turn. Later turns never look items up
   // here: late background items resolve their settled turn's context, and a
   // subagent's approvals allocate on the owning root turn.
-  readonly itemPositions: Map<
-    string,
-    { readonly ordinal: number; readonly startedAt: DateTime.Utc }
-  >;
+  readonly itemPositions: Map<string, CodexItemPosition>;
+}
+
+interface CodexItemPosition {
+  readonly ordinal: number;
+  readonly startedAt: DateTime.Utc;
+  messagePhase?: CodexSchema.V2ItemStartedNotification__MessagePhase;
 }
 
 interface ActiveCodexProviderRetry {
@@ -2414,7 +2417,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             if (existing !== undefined) {
               return existing;
             }
-            const position = {
+            const position: CodexItemPosition = {
               ordinal: context.providerTurnOrdinal * 100 + context.itemPositions.size + 1,
               startedAt: now,
             };
@@ -3191,7 +3194,10 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               driver: CODEX_PROVIDER,
               nativeItemId: item.id,
             });
-            const { ordinal, startedAt } = yield* resolveItemPosition(context, item.id);
+            const { ordinal, startedAt, messagePhase } = yield* resolveItemPosition(
+              context,
+              item.id,
+            );
             const messageId = idAllocator.derive.messageFromProviderItem({
               driver: CODEX_PROVIDER,
               nativeItemId: item.id,
@@ -3247,6 +3253,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               completedAt,
               updatedAt,
               type: "assistant_message",
+              ...(messagePhase === undefined ? {} : { phase: messagePhase }),
               messageId,
               text: item.text,
               streaming: !completed,
@@ -4641,11 +4648,14 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             yield* completeProviderRetry(context, yield* DateTime.now);
             // Reasoning streams per part, so its parts take their own first-seen times.
             if (payload.item.type !== "reasoning") {
-              yield* resolveItemPosition(
+              const position = yield* resolveItemPosition(
                 context,
                 payload.item.id,
                 DateTime.makeUnsafe(payload.startedAtMs),
               );
+              if (payload.item.type === "agentMessage" && payload.item.phase != null) {
+                position.messagePhase = payload.item.phase;
+              }
             }
 
             if (payload.item.type === "agentMessage") {
@@ -4999,6 +5009,8 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               return;
             }
 
+            const position = yield* resolveItemPosition(context, payload.item.id);
+            if (payload.item.phase != null) position.messagePhase = payload.item.phase;
             const finalAnswer = payload.item.phase !== "commentary";
             if (finalAnswer) {
               yield* Ref.update(finalAnswerItemIdsByTurn, (current) => {

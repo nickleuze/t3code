@@ -1,3 +1,4 @@
+import { isCompletedAssistantCommentary } from "@t3tools/client-runtime/work-log/item-detail";
 import { resolveThreadWorkingStartedAt } from "@t3tools/client-runtime/state/models";
 import {
   type AssetResource,
@@ -455,6 +456,8 @@ function projectedWorkEntry(row: OrchestrationV2ProjectedTurnItem): WorkLogEntry
         sourceActivityKind: "context-compaction",
         ...(item.summary ? { detail: item.summary } : {}),
       };
+    case "assistant_message":
+      return { ...common, label: "Assistant commentary", detail: item.text };
     case "reasoning":
       return {
         ...common,
@@ -577,6 +580,7 @@ function projectedWorkEntry(row: OrchestrationV2ProjectedTurnItem): WorkLogEntry
 export interface TimelineEntriesInput {
   readonly visibleTurnItems: ReadonlyArray<OrchestrationV2ProjectedTurnItem>;
   readonly optimisticMessages: ReadonlyArray<ChatMessage>;
+  readonly foldAssistantCommentary?: boolean;
   readonly anchoredMessages?: ReadonlyArray<ChatMessage>;
   readonly attachmentUrlById?: ReadonlyMap<string, string>;
   readonly attempts?: ReadonlyArray<OrchestrationV2RunAttempt>;
@@ -652,7 +656,9 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
       });
       continue;
     }
-    if (item.type === "user_message" || item.type === "assistant_message") {
+    if (input.foldAssistantCommentary && isCompletedAssistantCommentary(item)) {
+      committedMessageIds.add(item.messageId);
+    } else if (item.type === "user_message" || item.type === "assistant_message") {
       const message: ChatMessage = {
         id: item.messageId,
         role: item.type === "user_message" ? "user" : "assistant",
@@ -934,6 +940,7 @@ function reuseTimelineEntries(
 ): TimelineEntry[] | null {
   const before = previous.input;
   if (
+    input.foldAssistantCommentary !== before.foldAssistantCommentary ||
     input.visibleTurnItems.length < before.visibleTurnItems.length ||
     !shallow(input.optimisticMessages, before.optimisticMessages) ||
     !shallow(input.anchoredMessages, before.anchoredMessages) ||

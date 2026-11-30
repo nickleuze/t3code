@@ -2193,6 +2193,7 @@ export function GeneralSettingsPanel() {
   const hasServerTargets = connectedEnvironments.length > 0;
   const [backgroundActivityDialogOpen, setBackgroundActivityDialogOpen] = useState(false);
   const mixedResponseStreamingMode = useScopedSettingsMixed(["responseStreamingMode"]);
+  const mixedAssistantCommentary = useScopedSettingsMixed(["foldAssistantCommentary"]);
   const lastEnabledProjectGroupingMode = useRef<SidebarProjectGroupingMode>(
     readLastEnabledProjectGroupingMode(),
   );
@@ -2600,6 +2601,24 @@ export function GeneralSettingsPanel() {
             </Select>
           }
         />
+        {scope.kind === "project" || scope.kind === "checkout" ? (
+          <SettingsRow
+            serverScoped
+            settingKeys={["foldAssistantCommentary"]}
+            mixed={mixedAssistantCommentary}
+            id="fold-assistant-commentary"
+            title="Fold Codex commentary"
+            description="Move completed Codex commentary to the work log."
+            control={
+              <Switch
+                aria-label="Fold Codex commentary"
+                mixed={mixedAssistantCommentary}
+                checked={!mixedAssistantCommentary && settings.foldAssistantCommentary}
+                onCheckedChange={(enabled) => updateSettings({ foldAssistantCommentary: enabled })}
+              />
+            }
+          />
+        ) : null}
         <SettingsRow
           {...searchableSetting("hide-whitespace-changes")}
           description="Set whether the diff panel ignores whitespace-only edits by default."

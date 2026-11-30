@@ -4074,6 +4074,15 @@ describe("CodexAdapterV2 post-settle continuation", () => {
           assistantMessages(harness.events).map((event) => event.message.text),
           ["Working on it.", ""],
         );
+        assert.deepEqual(
+          assistantTurnItems(harness.events)
+            .filter((item) => !item.streaming)
+            .map(({ text, phase }) => [text, phase]),
+          [
+            ["Working on it.", "commentary"],
+            ["", "final_answer"],
+          ],
+        );
       }).pipe(
         Effect.provide(
           Layer.mergeAll(IdAllocator.layer, McpProviderSessions.layer, NodeServices.layer),
