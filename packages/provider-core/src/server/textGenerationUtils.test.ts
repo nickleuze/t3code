@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { limitSection, sanitizeCommitSubject, sanitizeThreadTitle } from "./textGenerationUtils.ts";
+import {
+  limitSection,
+  sanitizeCommitSubject,
+  sanitizePromptSuggestion,
+  sanitizeThreadTitle,
+} from "./textGenerationUtils.ts";
 
 describe("limitSection", () => {
   it("cuts a long section without splitting an emoji", () => {
@@ -43,4 +48,19 @@ describe("sanitizeThreadTitle", () => {
 
     expect(sanitizeThreadTitle(title)).toBe(`${prefix}${retained}...`);
   });
+});
+
+describe("sanitizePromptSuggestion", () => {
+  it("normalizes whitespace, unwraps surrounding quotes, and takes the first line", () => {
+    expect(sanitizePromptSuggestion('  "Run the unit   tests"\nExtra explanation  ')).toBe(
+      "Run the unit tests",
+    );
+  });
+
+  it.each([null, "", "   ", "none", "NULL", "Delegated task abc completed", "a".repeat(241)])(
+    "returns null for empty, sentinel, delegated, or oversized output: %s",
+    (raw) => {
+      expect(sanitizePromptSuggestion(raw)).toBeNull();
+    },
+  );
 });

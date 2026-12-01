@@ -6,24 +6,39 @@ import {
   AgentFeedbackMode,
   DEFAULT_WORKFLOW_SKIPPED_RUNS_KEPT,
   MAX_WORKFLOW_SKIPPED_RUNS_KEPT,
+  PromptSuggestionsMode,
 } from "@t3tools/contracts";
+import { createModelSelection, pickModelSelection } from "@t3tools/shared/model";
+import { resolvePromptSuggestionModelSelection } from "@t3tools/shared/serverSettings";
 import { T, useGT, useMessages } from "gt-react";
 
 import { hasCloudPublicConfig } from "~/cloud/publicConfig";
+import {
+  getTextGenerationModelOptionsByInstance,
+  resolveAppModelSelectionState,
+} from "~/modelSelection";
+import { useEnvironmentProviders } from "~/state/environments";
+import { EMPTY_SERVER_PROVIDERS } from "~/state/server";
+import { useTextGenerationTargets } from "~/textGenerators";
+import { ProviderModelPicker } from "../chat/ProviderModelPicker";
+import { TraitsPicker } from "../chat/TraitsPicker";
 import { useT3ConnectAuthPrompt } from "../clerk/useT3ConnectAuthPrompt";
 import { Button } from "../ui/button";
 import { NumberField, NumberFieldGroup, NumberFieldInput } from "../ui/number-field";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
+import { toastManager } from "../ui/toast";
 import { commitNumberFieldOnEnter } from "./commitNumberFieldOnEnter";
 import { ScopedSwitch } from "./ScopedSwitch";
 import {
+  SETTINGS_PICKER_TRIGGER_CLASSNAME,
   SettingResetButton,
   SettingsPageContainer,
   SettingsRow,
   SettingsSection,
 } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
+import { useScopedModelDisabledReason } from "./useScopedModelAvailability";
 import {
   useScopedSettings,
   useScopedSettingsMixed,
@@ -45,6 +60,8 @@ export function LabsSettingsPanel() {
         <WorkflowsRow />
         <WorkflowSkippedRunsRow />
         <PromptSuggestionsRow />
+        <PromptSuggestionsModeRow />
+        <PromptSuggestionModelRow />
         <SimlockHostsRow />
         <FastWorktreeCheckoutRow />
         <AgentFeedbackRow />
@@ -279,6 +296,24 @@ export function WorkflowSkippedRunsRow() {
   );
 }
 
+const PROMPT_SUGGESTIONS_MODES = PromptSuggestionsMode.literals;
+const PROMPT_SUGGESTIONS_MODE_LABELS: Record<PromptSuggestionsMode, string> = {
+  native: msg("Native only"),
+  fallback: msg("Native + fallback model"),
+  always: msg("Always use model"),
+};
+const PROMPT_SUGGESTIONS_MODE_DESCRIPTIONS: Record<PromptSuggestionsMode, string> = {
+  native: msg(
+    "Only Claude and Codex predict the next message using their own cached session requests.",
+  ),
+  fallback: msg(
+    "Use native suggestions for Claude and Codex, and the selected model for Antigravity and other providers.",
+  ),
+  always: msg(
+    "Use the selected model for every provider instead of Claude or Codex's native suggestions.",
+  ),
+};
+
 function PromptSuggestionsRow() {
   const searchableSetting = useSearchableSetting();
   const settings = useScopedSettings();
@@ -289,7 +324,7 @@ function PromptSuggestionsRow() {
       serverScoped
       {...searchableSetting("prompt-suggestions-beta")}
       settingKeys={["promptSuggestionsEnabled"]}
-      description={gt`Show a predicted next message in the empty composer after a Claude or Codex turn. Tab uses it. Each is an extra cached request on your plan. Needs Codex 0.165+. Claude threads update on restart.`}
+      description={gt`Show a predicted next message in the empty composer after a completed turn. Tab uses it. Native Claude and Codex suggestions reuse the turn's cache (Codex 0.165+, Claude after restart); choose a model below for other or all providers.`}
       control={
         <ScopedSwitch
           settingKeys={["promptSuggestionsEnabled"]}
@@ -299,6 +334,193 @@ function PromptSuggestionsRow() {
           }
           aria-label={gt`Suggest next prompt`}
         />
+      }
+    />
+  );
+}
+
+function PromptSuggestionsModeRow() {
+  const searchableSetting = useSearchableSetting();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const gt = useGT();
+  const m = useMessages();
+  const mixedEnabled = useScopedSettingsMixed(["promptSuggestionsEnabled"]);
+  const mixedMode = useScopedSettingsMixed(["promptSuggestionsMode"]);
+  if (!settings.promptSuggestionsEnabled && !mixedEnabled) return null;
+  return (
+    <SettingsRow
+      serverScoped
+      {...searchableSetting("prompt-suggestions-mode")}
+      settingKeys={["promptSuggestionsMode"]}
+      description={
+        mixedMode
+          ? gt`The selected machines use different suggestion sources.`
+          : m(PROMPT_SUGGESTIONS_MODE_DESCRIPTIONS[settings.promptSuggestionsMode])
+      }
+      control={
+        <Select
+          value={mixedMode ? null : settings.promptSuggestionsMode}
+          onValueChange={(mode) => {
+            if (mode !== null) updateSettings({ promptSuggestionsMode: mode });
+          }}
+        >
+          <SelectTrigger size="sm" className="w-full sm:w-48" aria-label={gt`Suggestion source`}>
+            <SelectValue>
+              {(mode: PromptSuggestionsMode | null) =>
+                mode === null ? gt`Mixed` : m(PROMPT_SUGGESTIONS_MODE_LABELS[mode])
+              }
+            </SelectValue>
+          </SelectTrigger>
+          <SelectPopup align="end" alignItemWithTrigger={false}>
+            {PROMPT_SUGGESTIONS_MODES.map((mode) => (
+              <SelectItem key={mode} hideIndicator value={mode}>
+                {m(PROMPT_SUGGESTIONS_MODE_LABELS[mode])}
+              </SelectItem>
+            ))}
+          </SelectPopup>
+        </Select>
+      }
+    />
+  );
+}
+
+function PromptSuggestionModelRow() {
+  const searchableSetting = useSearchableSetting();
+  const { environment, connectedEnvironments } = useSettingsScope();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const gt = useGT();
+  const mixedEnabled = useScopedSettingsMixed(["promptSuggestionsEnabled"]);
+  const mixedMode = useScopedSettingsMixed(["promptSuggestionsMode"]);
+  const providersByEnvironment = useEnvironmentProviders();
+  const providers =
+    (environment?.serverConfig
+      ? providersByEnvironment.get(environment.environmentId)
+      : undefined) ?? EMPTY_SERVER_PROVIDERS;
+  const targets = useTextGenerationTargets({
+    environmentId: environment?.environmentId ?? null,
+    settings,
+    providers: providers.filter((provider) => provider.supportsTextGeneration !== false),
+    projectId: null,
+    selections: [settings.promptSuggestionModelSelection, settings.textGenerationModelSelection],
+  });
+  const textGenerationProviders = targets.providers;
+  const instanceEntries = targets.entries;
+  const hasProvider = instanceEntries.some((entry) => entry.enabled && entry.isAvailable);
+  const dedicated = settings.promptSuggestionModelSelection !== null;
+  const selection = resolveAppModelSelectionState(
+    {
+      ...settings,
+      textGenerationModelSelection: resolvePromptSuggestionModelSelection(
+        settings,
+        textGenerationProviders,
+      ),
+    },
+    textGenerationProviders,
+  );
+  const modelOptionsByInstance = getTextGenerationModelOptionsByInstance(
+    settings,
+    textGenerationProviders,
+    selection.instanceId,
+    selection.model,
+  );
+  const instanceEntry = instanceEntries.find((entry) => entry.instanceId === selection.instanceId);
+  const modelDisabledReason = useScopedModelDisabledReason(settings, instanceEntries, true);
+
+  if (
+    (!settings.promptSuggestionsEnabled && !mixedEnabled) ||
+    (settings.promptSuggestionsMode === "native" && !mixedMode)
+  ) {
+    return null;
+  }
+
+  const setModel = (next: ReturnType<typeof createModelSelection>) => {
+    const reason = modelDisabledReason(next.instanceId, next.model);
+    if (reason) {
+      toastManager.add({
+        type: "error",
+        title: gt`Suggestion model not saved`,
+        description: reason,
+      });
+      return;
+    }
+    updateSettings({ promptSuggestionModelSelection: next });
+  };
+
+  return (
+    <SettingsRow
+      serverScoped
+      {...searchableSetting("prompt-suggestions-model")}
+      settingKeys={["promptSuggestionModelSelection"]}
+      description={
+        <T>
+          Model for next-prompt suggestions. Add a fast model API (OpenCode Go, OpenRouter, or
+          Ollama) in{" "}
+          <Link to="/settings/providers" className="underline underline-offset-2">
+            Providers
+          </Link>
+          . When off, uses the text generation model.
+        </T>
+      }
+      control={
+        connectedEnvironments.length === 0 ? (
+          <span className="text-sm text-muted-foreground">
+            <T>Connect an environment first.</T>
+          </span>
+        ) : (
+          <div className="flex min-w-0 flex-wrap items-center gap-2 @min-[32rem]/settings-row:justify-end">
+            {dedicated && (!hasProvider || !instanceEntry) ? (
+              <span className="text-sm text-muted-foreground">
+                <T>No text generation providers available.</T>
+              </span>
+            ) : null}
+            {dedicated && hasProvider && instanceEntry ? (
+              <>
+                <ProviderModelPicker
+                  environmentId={environment?.environmentId ?? null}
+                  activeInstanceId={selection.instanceId}
+                  model={selection.model}
+                  lockedProvider={null}
+                  instanceEntries={instanceEntries}
+                  modelOptionsByInstance={modelOptionsByInstance}
+                  triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
+                  getModelDisabledReason={modelDisabledReason}
+                  onInstanceModelChange={(instanceId, model) =>
+                    setModel(pickModelSelection(selection, instanceId, model))
+                  }
+                />
+                <TraitsPicker
+                  provider={instanceEntry.driverKind}
+                  models={instanceEntry.models}
+                  model={selection.model}
+                  modelOptions={selection.options ?? []}
+                  allowPromptInjectedEffort={false}
+                  triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
+                  onModelOptionsChange={(options) =>
+                    setModel(createModelSelection(selection.instanceId, selection.model, options))
+                  }
+                />
+              </>
+            ) : null}
+            <Switch
+              checked={dedicated}
+              disabled={!dedicated && !hasProvider}
+              onCheckedChange={(checked) =>
+                updateSettings({
+                  promptSuggestionModelSelection: checked
+                    ? createModelSelection(
+                        settings.textGenerationModelSelection.instanceId,
+                        settings.textGenerationModelSelection.model,
+                        settings.textGenerationModelSelection.options,
+                      )
+                    : null,
+                })
+              }
+              aria-label={gt`Use a separate suggestion model`}
+            />
+          </div>
+        )
       }
     />
   );

@@ -85,6 +85,27 @@ export function sanitizeThreadTitle(raw: string): string {
   return `${normalized.slice(0, end).trimEnd()}...`;
 }
 
+const MAX_PROMPT_SUGGESTION_CHARS = 240;
+
+export function sanitizePromptSuggestion(raw: string | null): string | null {
+  if (raw === null) return null;
+  const normalized = raw
+    .trim()
+    .split(/\r?\n/g)[0]
+    ?.trim()
+    .replace(/^(['"`])((?:(?!\1).)*)\1$/, "$2")
+    .trim()
+    .replace(/\s+/g, " ");
+  if (!normalized || normalized.length > MAX_PROMPT_SUGGESTION_CHARS) {
+    return null;
+  }
+  const lower = normalized.toLowerCase();
+  if (lower === "none" || lower === "null" || normalized.startsWith("Delegated task")) {
+    return null;
+  }
+  return normalized;
+}
+
 function cliLabel(cliName: string): string {
   const capitalized = cliName.charAt(0).toUpperCase() + cliName.slice(1);
   return `${capitalized} CLI (\`${cliName}\`)`;
