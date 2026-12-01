@@ -607,7 +607,25 @@ export const SETTINGS_SEARCH_ITEMS = [
     title: msg("Suggest next prompt"),
     to: "/settings/labs",
     scope: "environment",
-    searchTerms: [msg("beta tab autocomplete predict next message claude codex ghost text")],
+    searchTerms: [
+      msg("beta tab autocomplete predict next message claude codex antigravity ghost text"),
+    ],
+  },
+  {
+    id: "prompt-suggestions-mode",
+    title: msg("Suggestion source"),
+    to: "/settings/labs",
+    targetId: "prompt-suggestions-beta",
+    scope: "environment",
+    searchTerms: [msg("prompt suggestion native fallback model provider antigravity claude codex")],
+  },
+  {
+    id: "prompt-suggestions-model",
+    title: msg("Suggestion model"),
+    to: "/settings/labs",
+    targetId: "prompt-suggestions-beta",
+    scope: "environment",
+    searchTerms: [msg("prompt suggestion model api text generator opencode local ollama")],
   },
   {
     id: "simlock-hosts",
