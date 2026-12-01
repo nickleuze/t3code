@@ -134,6 +134,7 @@ import * as ProjectStore from "../src/orchestration-v2/ProjectStore.ts";
 import * as ProjectionStore from "../src/orchestration-v2/ProjectionStore.ts";
 import * as ProviderSessionManager from "../src/orchestration-v2/ProviderSessionManager.ts";
 import * as PullRequestSyncReactor from "../src/orchestration-v2/PullRequestSyncReactor.ts";
+import * as PromptSuggestionService from "../src/orchestration-v2/PromptSuggestionService.ts";
 import * as ThreadIssueService from "../src/orchestration-v2/ThreadIssueService.ts";
 import * as ThreadLaunchService from "../src/orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagementService from "../src/orchestration-v2/ThreadManagementService.ts";
@@ -1315,6 +1316,7 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         Layer.mock(TraceDiagnostics.TraceDiagnostics)({}),
         Layer.mock(TriageService.TriageService)({}),
         Layer.mock(TextGenerators.TextGenerators)({}),
+        Layer.mock(PromptSuggestionService.PromptSuggestionService)({}),
         Layer.mock(ProjectFaviconResolver.ProjectFaviconResolver)({}),
         Layer.mock(AcpRegistryRuntimeCoordinator.AcpRegistryRuntimeCoordinator)({}),
         Layer.mock(AcpRegistrySupport.AcpRegistryCatalog)({}),

@@ -1152,6 +1152,10 @@ const SourceControlWritingStyleSetting = Schema.Union([
 export const BranchNamingMode = Schema.Literals(["static", "semantic", "custom"]);
 export type BranchNamingMode = typeof BranchNamingMode.Type;
 
+export const PromptSuggestionsMode = Schema.Literals(["native", "fallback", "always"]);
+export type PromptSuggestionsMode = typeof PromptSuggestionsMode.Type;
+const DEFAULT_PROMPT_SUGGESTIONS_MODE: PromptSuggestionsMode = "native";
+
 export interface BranchNamingOptions {
   mode: BranchNamingMode;
   prefix: string;
@@ -1591,10 +1595,17 @@ export const ServerSettings = Schema.Struct({
   workflowSkippedRunsKept: WorkflowSkippedRunsKept.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_WORKFLOW_SKIPPED_RUNS_KEPT)),
   ),
-  /** Beta: Claude and Codex predict the next prompt after completed turns. Codex follows a change at once; open Claude threads after they restart. */
+  /** Beta: predict the next prompt after completed turns. Native Codex follows a change at once; open Claude threads after they restart. */
   promptSuggestionsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /** Beta: agents reach HTTP MCP servers T3 signed in to through T3, which adds the sign-in. */
   mcpGatewayEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  promptSuggestionsMode: PromptSuggestionsMode.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_PROMPT_SUGGESTIONS_MODE)),
+  ),
+  // Null follows textGenerationModelSelection; a selection pins prompt suggestions to its own model.
+  promptSuggestionModelSelection: Schema.NullOr(ModelSelection).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
   sidebarAutoSettleKeepPullRequests: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),
@@ -2287,6 +2298,8 @@ export const ServerSettingsPatch = Schema.Struct({
   workflowSkippedRunsKept: Schema.optionalKey(WorkflowSkippedRunsKept),
   promptSuggestionsEnabled: Schema.optionalKey(Schema.Boolean),
   mcpGatewayEnabled: Schema.optionalKey(Schema.Boolean),
+  promptSuggestionsMode: Schema.optionalKey(PromptSuggestionsMode),
+  promptSuggestionModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
   backgroundActivity: Schema.optionalKey(
     Schema.Struct({
       schemaVersion: Schema.optionalKey(Schema.Literal(1)),
