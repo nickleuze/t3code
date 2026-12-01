@@ -542,11 +542,20 @@ export const layerWithOptions = (
       const agentScope = yield* AgentScope;
       const installationGate = yield* ProviderInstallationGate.ProviderInstallationGate;
       // Labs flag, read live: Codex per turn (its shared session outlives a toggle), Claude per query.
-      // Unreadable settings keep it off.
+      // "always" routes every provider through PromptSuggestionService instead of native sessions.
       const promptSuggestionsEnabled = Option.isNone(serverSettings)
         ? Effect.succeed(false)
         : serverSettings.value.getSettings.pipe(
-            Effect.map((settings) => settings.promptSuggestionsEnabled),
+            Effect.map(
+              (settings) =>
+                settings.promptSuggestionsEnabled && settings.promptSuggestionsMode !== "always",
+            ),
+            Effect.orElseSucceed(() => false),
+          );
+      const suppressNativePromptSuggestions = Option.isNone(serverSettings)
+        ? Effect.succeed(false)
+        : serverSettings.value.getSettings.pipe(
+            Effect.map((settings) => settings.promptSuggestionsMode === "always"),
             Effect.orElseSucceed(() => false),
           );
       // Read per turn, so the feedback instruction follows the setting without a restart.
@@ -3296,19 +3305,25 @@ export const layerWithOptions = (
               );
             }
             if (nativeEvent.type === "prompt_suggestion.updated") {
-              return SubscriptionRef.update(promptSuggestionStore, (current) => {
-                const next = new Map(current);
-                next.delete(nativeEvent.threadId);
-                next.set(nativeEvent.threadId, {
-                  runId: nativeEvent.runId,
-                  text: nativeEvent.text,
-                });
-                for (const threadId of next.keys()) {
-                  if (next.size <= MAX_PROMPT_SUGGESTIONS) break;
-                  next.delete(threadId);
-                }
-                return next;
-              });
+              return suppressNativePromptSuggestions.pipe(
+                Effect.flatMap((suppressed) =>
+                  suppressed
+                    ? Effect.void
+                    : SubscriptionRef.update(promptSuggestionStore, (current) => {
+                        const next = new Map(current);
+                        next.delete(nativeEvent.threadId);
+                        next.set(nativeEvent.threadId, {
+                          runId: nativeEvent.runId,
+                          text: nativeEvent.text,
+                        });
+                        for (const threadId of next.keys()) {
+                          if (next.size <= MAX_PROMPT_SUGGESTIONS) break;
+                          next.delete(threadId);
+                        }
+                        return next;
+                      }),
+                ),
+              );
             }
             const tracked = retryStalls.track(nativeEvent);
             const event = tracked.event;

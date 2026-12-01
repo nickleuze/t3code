@@ -55,6 +55,17 @@ sidebar's thread menu.
 - **Publish Repository** on GitHub.com can publish under an organization: choose it under **GitHub
   repository owner** or enter its `owner/repo` path in **Repository**.
 
+## Suggested next prompt
+
+- **Settings → Labs → Suggestion source**: choose **Native only** (Claude and Codex native cached
+  suggestions), **Native + fallback model** (native for Claude and Codex, selected model for
+  Antigravity and other providers), or **Always use model** (use the selected model for every
+  provider instead of native suggestions).
+- **Use a separate suggestion model**: pick a dedicated model in **Settings → Labs** (or under
+  **Settings → Providers → Model APIs**) so next-prompt predictions run directly against a fast
+  model API such as OpenCode Go, OpenRouter, or local Ollama. When off, uses the default text
+  generation model.
+
 ## Updates
 
 - Fork releases come from this repository and update through the app's built-in updater. The update

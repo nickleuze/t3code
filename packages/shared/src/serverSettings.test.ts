@@ -23,6 +23,7 @@ import {
   resolveModelPreferences,
   isModelSelectionProviderEnabled,
   parsePersistedServerObservabilitySettings,
+  resolvePromptSuggestionModelSelection,
   resolveReviewGuideModelSelection,
   resolveSourceControlWriterModelSelection,
   resolveSpeechPostProcessingModelSelection,
@@ -1092,6 +1093,50 @@ describe("resolveSpeechPostProcessingModelSelection", () => {
     expect(
       applyServerSettingsPatch(pinned, { speechPostProcessingModelSelection: null })
         .speechPostProcessingModelSelection,
+    ).toBeNull();
+  });
+});
+
+describe("resolvePromptSuggestionModelSelection", () => {
+  it("follows the text generation model until a usable suggestion model or text generator is set", () => {
+    const textGeneration = createModelSelection(ProviderInstanceId.make("codex"), "gpt-6-luna");
+    const generatorId = ProviderInstanceId.make("opencode-go");
+    const directModel = createModelSelection(generatorId, "gemini-2.5-flash");
+    const generator = {
+      kind: "openaiCompatible" as const,
+      label: "OpenCode Go",
+      baseUrl: "https://opencode.ai/zen/v1",
+      apiKey: "test-key",
+      enabled: true,
+    };
+    const base = {
+      ...DEFAULT_SERVER_SETTINGS,
+      textGenerationModelSelection: textGeneration,
+      textGenerators: {
+        [generatorId]: generator,
+      },
+    };
+    expect(resolvePromptSuggestionModelSelection(base)).toBe(textGeneration);
+    const pinned = applyServerSettingsPatch(base, {
+      promptSuggestionsMode: "fallback",
+      promptSuggestionModelSelection: directModel,
+    });
+    expect(pinned.promptSuggestionsMode).toBe("fallback");
+    expect(resolvePromptSuggestionModelSelection(pinned)).toEqual(directModel);
+    expect(
+      resolvePromptSuggestionModelSelection({
+        ...pinned,
+        textGenerators: {
+          [generatorId]: {
+            ...generator,
+            enabled: false,
+          },
+        },
+      }),
+    ).toBe(textGeneration);
+    expect(
+      applyServerSettingsPatch(pinned, { promptSuggestionModelSelection: null })
+        .promptSuggestionModelSelection,
     ).toBeNull();
   });
 });
