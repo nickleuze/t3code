@@ -714,3 +714,57 @@ async function persistScopedSettingsPlan(
     savedEnvironmentCount: savedEnvironments.length,
   };
 }
+
+/**
+ * A server patch that `build` makes from each target's raw settings: the
+ * environment's, or each project checkout's on it. Settings → Tools writes
+ * project entries this way, since their keys don't merge with the environment's.
+ */
+export function planScopedServerPatch(
+  scope: ResolvedSettingsScope,
+  environments: readonly ScopedSettingsEnvironment[],
+  build: (settings: ServerSettings, projectId: ProjectId | null) => ServerSettingsPatch | null,
+): ReturnType<typeof planScopedSettingsPatch> {
+  const { connectedEnvironments } = selectScopedSettingsEnvironments(scope, environments, null);
+  const isProjectScope = scope.kind === "project" || scope.kind === "checkout";
+  const serverWrites = connectedEnvironments.flatMap((environment): ScopedServerWrite[] => {
+    const previous = environment.serverConfig?.settings;
+    if (!previous) return [];
+    const projectIds: ReadonlyArray<ProjectId | null> = isProjectScope
+      ? scope.members
+          .filter((member) => member.environmentId === environment.environmentId)
+          .map((member) => member.id)
+      : [null];
+    let settings = previous;
+    const patch: Record<string, unknown> = {};
+    const projectEntries: Record<string, unknown> = {};
+    for (const projectId of projectIds) {
+      const next = build(settings, projectId);
+      if (next === null) continue;
+      settings = applyServerSettingsPatch(settings, next);
+      const { projectSettingsOverrides, ...rest } = next;
+      Object.assign(patch, rest);
+      Object.assign(projectEntries, projectSettingsOverrides);
+    }
+    if (Object.keys(projectEntries).length > 0) patch.projectSettingsOverrides = projectEntries;
+    return Object.keys(patch).length === 0
+      ? []
+      : [
+          {
+            environmentId: environment.environmentId,
+            label: environment.label,
+            previous,
+            patch: patch as ServerSettingsPatch,
+          },
+        ];
+  });
+  return {
+    clientPatch: {},
+    hasClientWrite: false,
+    serverWrites,
+    unavailableReason:
+      connectedEnvironments.length === 0
+        ? m(msg("Connect an environment to save this setting."))
+        : null,
+  };
+}

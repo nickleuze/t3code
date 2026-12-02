@@ -203,9 +203,47 @@ export const AgentToolsSkill = Schema.Struct({
 });
 export type AgentToolsSkill = typeof AgentToolsSkill.Type;
 
+/** A skill file reached through a link, and the file it resolves to. */
+export const AgentToolsSkillLink = Schema.Struct({
+  path: Schema.String,
+  realPath: Schema.String,
+});
+export type AgentToolsSkillLink = typeof AgentToolsSkillLink.Type;
+
+/** Agents whose subagent definition files T3 can list. Pi's come from its pi-subagents extension. */
+export const AgentDefinitionHarness = Schema.Literals(["claude", "codex", "pi"]);
+export type AgentDefinitionHarness = typeof AgentDefinitionHarness.Type;
+
+/** A subagent definition file, as its agent reads it. T3 only lists these. */
+export const AgentDefinition = Schema.Struct({
+  harness: AgentDefinitionHarness,
+  scope: Schema.Literals(["global", "project"]),
+  name: Schema.String,
+  description: Schema.optionalKey(Schema.String),
+  model: Schema.optionalKey(Schema.String),
+  tools: Schema.optionalKey(Schema.String),
+  path: Schema.String,
+  /** Set when `path` is a link. */
+  realPath: Schema.optionalKey(Schema.String),
+});
+export type AgentDefinition = typeof AgentDefinition.Type;
+
+/** A folder an agent reads subagent definitions from, whether or not it exists. */
+export const AgentDefinitionFolder = Schema.Struct({
+  harness: AgentDefinitionHarness,
+  scope: Schema.Literals(["global", "project"]),
+  path: Schema.String,
+});
+export type AgentDefinitionFolder = typeof AgentDefinitionFolder.Type;
+
 export const AgentToolsList = Schema.Struct({
   mcpServers: Schema.Array(AgentToolsMcpServer),
   skills: Schema.Array(AgentToolsSkill),
+  // Fork: Settings → Tools reads these. Older servers leave them out.
+  skillLinks: Schema.optionalKey(Schema.Array(AgentToolsSkillLink)),
+  agents: Schema.optionalKey(Schema.Array(AgentDefinition)),
+  agentFolders: Schema.optionalKey(Schema.Array(AgentDefinitionFolder)),
+  homeDirectory: Schema.optionalKey(Schema.String),
 });
 export type AgentToolsList = typeof AgentToolsList.Type;
 
