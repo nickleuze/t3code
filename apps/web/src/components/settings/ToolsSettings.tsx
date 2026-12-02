@@ -679,7 +679,7 @@ function McpServersPanel({ tabs, target }: { tabs: ReactNode; target: ToolsTarge
               "Adding or editing servers needs permission to manage providers on this environment.",
             )}{" "}
         {unsupported.length > 0
-          ? gt("{agents} don't get these servers yet.", { agents: agentList(unsupported) })
+          ? gt("These servers don't reach {agents} yet.", { agents: agentList(unsupported) })
           : null}
       </p>
       {editor ? (
