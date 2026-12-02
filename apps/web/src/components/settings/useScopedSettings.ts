@@ -11,8 +11,10 @@ import { msg } from "gt-react";
 import {
   DEFAULT_SERVER_SETTINGS,
   type EnvironmentId,
+  type ProjectId,
   type ProjectScopedServerSettingKey,
   type ServerSettings,
+  type ServerSettingsPatch,
   type UnifiedSettings,
 } from "@t3tools/contracts";
 
@@ -29,6 +31,7 @@ import {
   pendingScopedWritesAtom,
   planProjectOverridesClear,
   planScopedSettingsClear,
+  planScopedServerPatch,
   planScopedSettingsPatch,
   scopedSettingsAreMixed,
   scopedSettingsSource,
@@ -181,4 +184,13 @@ export function useScopedSettingsWriteAllowed() {
     connectedEnvironments.length > 0 &&
     connectedEnvironments.every((target) => writable.has(target.environmentId))
   );
+}
+
+/** Saves a server patch built from each target's raw settings; see `planScopedServerPatch`. */
+export function useWriteScopedServerPatch() {
+  const { scope, environments } = useSettingsScope();
+  const run = useRunScopedPlan();
+  return (
+    build: (settings: ServerSettings, projectId: ProjectId | null) => ServerSettingsPatch | null,
+  ) => run(environments, (current) => planScopedServerPatch(scope, current, build));
 }
