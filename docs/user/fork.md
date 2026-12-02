@@ -55,6 +55,29 @@ sidebar's thread menu.
 - **Publish Repository** on GitHub.com can publish under an organization: choose it under **GitHub
   repository owner** or enter its `owner/repo` path in **Repository**.
 
+## Tools
+
+**Settings → Tools** manages the skills and MCP servers T3 Code gives its agents. It edits the
+settings that [MCP servers and skills](tools.md) describes. Pick an environment and, optionally,
+a project in the sentence at the top. Each change saves to that environment only.
+
+- **Skills**: switch a skill off for the environment, or off or on for one project. **Reset**
+  makes a project follow the environment again. Skills in folders that link elsewhere show a link
+  mark with the real folder, and search also finds skills by that folder. A skill that is off can
+  still reach agents that have no way to hide one skill. The row
+  names them.
+- **MCP servers**: add a server by pasting its JSON from the vendor's docs or by filling in the
+  form. Values in env vars and headers are secret by default and go to the environment's secret
+  store. At project scope, add a server only for that project, or switch an environment server
+  off or on there. Pi and Muse Code don't get these servers yet.
+- **Agents**: lists the subagent files Claude (`.claude/agents`), Codex (`.codex/agents`) and Pi's
+  pi-subagents extension (`.pi/agents`, `.agents`) read, globally and for the selected project.
+  It is read-only. Custom config folders set per provider instance aren't listed.
+
+To keep a tool to certain projects, add it on the environment, switch it off there, and switch it
+on in each project that needs it. A server or skill an agent loads from its own config, such as
+`~/.claude.json` or `~/.codex/config.toml`, is outside T3 Code and still loads everywhere.
+
 ## Suggested next prompt
 
 - **Settings → Labs → Suggestion source**: choose **Native only** (Claude and Codex native cached
