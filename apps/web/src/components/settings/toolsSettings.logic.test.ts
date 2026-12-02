@@ -1,0 +1,169 @@
+import { DEFAULT_SERVER_SETTINGS, type ProjectId, type ServerSettings } from "@t3tools/contracts";
+import { describe, expect, it } from "vite-plus/test";
+
+import {
+  displayPath,
+  filterSkillRows,
+  mcpServerEnabledPatch,
+  mcpServerFromDraft,
+  mcpServerDraftFrom,
+  parseMcpServerJson,
+  projectOverridePatch,
+  removeMcpServerPatch,
+  resetMcpServerSwitchPatch,
+  type SkillRow,
+  skillRealFolder,
+  skillsDisabledPatch,
+  skillState,
+  writeMcpServerPatch,
+} from "./toolsSettings.logic";
+
+const project = "project-1" as ProjectId;
+const stdio = (command: string) => ({ type: "stdio" as const, command, args: [], env: [] });
+
+function settings(patch: Partial<ServerSettings>): ServerSettings {
+  return { ...DEFAULT_SERVER_SETTINGS, ...patch };
+}
+
+describe("project overrides", () => {
+  it("keeps the project's other overrides and never deletes the entry", () => {
+    const current = settings({
+      projectSettingsOverrides: {
+        [project]: { defaultAutoPull: true, disabledSkills: { a: true } },
+      },
+    });
+    expect(projectOverridePatch(current, project, "disabledSkills", {})).toEqual({
+      projectSettingsOverrides: { [project]: { defaultAutoPull: true } },
+    });
+  });
+
+  it("drops a project skill switch that matches the environment", () => {
+    const current = settings({
+      disabledSkills: ["blender"],
+      projectSettingsOverrides: { [project]: { disabledSkills: { Blender: false } } },
+    });
+    expect(skillState(current, project, "blender")).toEqual({
+      disabled: false,
+      projectOverride: true,
+    });
+    expect(skillsDisabledPatch(current, project, ["blender"], true)).toEqual({
+      projectSettingsOverrides: { [project]: {} },
+    });
+  });
+});
+
+describe("MCP server patches", () => {
+  const environment = settings({
+    mcpServers: { blender: { enabled: false, transport: stdio("blender-mcp") } },
+    projectSettingsOverrides: {
+      [project]: {
+        mcpServers: {
+          blender: { enabled: true },
+          solidcraft: { enabled: true, transport: stdio("solidcraft") },
+        },
+      },
+    },
+  });
+
+  it("switches an inherited server for one project and drops a switch that matches", () => {
+    expect(mcpServerEnabledPatch(environment, project, "blender", false)).toEqual({
+      projectSettingsOverrides: {
+        [project]: {
+          mcpServers: { solidcraft: { enabled: true, transport: stdio("solidcraft") } },
+        },
+      },
+    });
+  });
+
+  it("resets only a switch, never a server the project defines", () => {
+    expect(resetMcpServerSwitchPatch(environment, project, "solidcraft")).toBeNull();
+    expect(resetMcpServerSwitchPatch(environment, project, "blender")).toEqual({
+      projectSettingsOverrides: {
+        [project]: {
+          mcpServers: { solidcraft: { enabled: true, transport: stdio("solidcraft") } },
+        },
+      },
+    });
+  });
+
+  it("edits only where the server is defined", () => {
+    expect(
+      writeMcpServerPatch(environment, project, {
+        name: "blender",
+        transport: stdio("other"),
+        enabled: true,
+        previousName: "blender",
+      }),
+    ).toBeNull();
+    expect(removeMcpServerPatch(environment, project, "blender")).toBeNull();
+    expect(
+      writeMcpServerPatch(environment, null, {
+        name: "blender3d",
+        transport: stdio("blender-mcp"),
+        enabled: false,
+        previousName: "blender",
+      }),
+    ).toEqual({
+      mcpServers: {
+        blender: null,
+        blender3d: { enabled: false, transport: stdio("blender-mcp") },
+      },
+    });
+  });
+});
+
+describe("server editor", () => {
+  it("rejects a variable with a value or stored secret but no name", () => {
+    const draft = mcpServerDraftFrom("api", {
+      enabled: true,
+      transport: {
+        type: "stdio",
+        command: "api",
+        args: [],
+        env: [{ name: "TOKEN", value: "", sensitive: true, valueRedacted: true }],
+      },
+    });
+    const cleared = { ...draft, env: draft.env.map((variable) => ({ ...variable, name: " " })) };
+    expect(mcpServerFromDraft(cleared, new Set())).toEqual({ ok: false, error: "blank-name" });
+    expect(mcpServerFromDraft(draft, new Set(), "api")).toMatchObject({
+      ok: true,
+      transport: { env: [{ name: "TOKEN", valueRedacted: true, sensitive: true }] },
+    });
+  });
+
+  it("reads vendor JSON, a server named like a field, and skips object values", () => {
+    expect(
+      parseMcpServerJson(
+        '{"mcpServers":{"command":{"command":"npx","args":["-y","x"],"env":{"A":"1","B":{"x":1}}}}}',
+      ),
+    ).toMatchObject({
+      name: "command",
+      command: "npx",
+      args: "-y x",
+      env: [{ name: "A", value: "1" }],
+    });
+    expect(parseMcpServerJson("not json")).toBeNull();
+  });
+});
+
+describe("skill sources", () => {
+  const row: SkillRow = {
+    name: "solidcraft",
+    description: "CAD",
+    group: "personal",
+    paths: ["/Users/nick/.claude/skills/solidcraft/SKILL.md"],
+    providers: [],
+    disabledByProvider: false,
+  };
+  const links = new Map([
+    [row.paths[0]!, "/Users/nick/Projects/systems/agentic-setup/skills/solidcraft/SKILL.md"],
+  ]);
+
+  it("shows the real folder of a linked skill and finds it by that folder", () => {
+    expect(displayPath(skillRealFolder(row, links)!)).toBe(
+      "~/Projects/systems/agentic-setup/skills/solidcraft",
+    );
+    expect(filterSkillRows([row], "agentic-setup", links)).toEqual([row]);
+    expect(filterSkillRows([row], "agentic-setup")).toEqual([]);
+  });
+});
