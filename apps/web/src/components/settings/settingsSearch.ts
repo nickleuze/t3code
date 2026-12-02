@@ -33,6 +33,7 @@ export type SettingsPath =
   | "/settings/browser"
   | "/settings/devices"
   | "/settings/scheduled-tasks"
+  | "/settings/tools"
   | "/settings/source-control"
   | "/settings/worktrees"
   | "/settings/connections"
@@ -1252,6 +1253,13 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "tools-skills",
+    title: msg("Skills"),
+    to: "/settings/tools",
+    scope: "project-defaults",
+    searchTerms: [msg("tools skills agents switch hide project override claude codex")],
+  },
+  {
     id: "agent-browser-access",
     title: msg("Agent browser access"),
     to: "/settings/browser",
@@ -1692,7 +1700,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/access": "connections",
   "/settings/secrets": null,
   "/settings/scheduled-tasks": null,
-  "/settings/tools": null,
+  "/settings/tools": "project-defaults",
   "/settings/maintenance": null,
   "/settings/labs": null,
   "/settings/about": null,

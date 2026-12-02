@@ -55,6 +55,23 @@ sidebar's thread menu.
 - **Publish Repository** on GitHub.com can publish under an organization: choose it under **GitHub
   repository owner** or enter its `owner/repo` path in **Repository**.
 
+## Tools
+
+**Settings → Tools** adds two sections below upstream's MCP servers: **Skills** and **Subagents**.
+They edit the settings that [MCP servers and skills](tools.md) describes. Pick an environment and,
+optionally, a project in the sentence at the top. Each change saves to that environment only.
+
+- **Skills**: switch a skill off for the environment, or off or on for one project. **Reset**
+  makes a project follow the environment again. Skills in folders that link elsewhere show a link
+  mark with the real folder, and search also finds skills by that folder. A skill that is off can
+  still reach agents that have no way to hide one skill. The row names them.
+- **Subagents**: lists the subagent files Claude (`.claude/agents`), Codex (`.codex/agents`) and
+  Pi's pi-subagents extension (`.pi/agents`, `.agents`) read, globally and for the selected
+  project. It is read-only. Custom config folders set per provider instance aren't listed.
+
+To keep a skill to certain projects, switch it off on the environment and on in each project that
+needs it. A skill an agent loads from its own config is outside T3 Code and still loads everywhere.
+
 ## Suggested next prompt
 
 - **Settings → Labs → Suggestion source**: choose **Native only** (Claude and Codex native cached
