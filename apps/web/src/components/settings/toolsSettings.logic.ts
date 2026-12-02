@@ -116,10 +116,13 @@ export function skillAgents(providers: ReadonlyArray<ServerProvider>): ReadonlyA
 /**
  * The skills every enabled agent on the environment finds, for the checkout at
  * `cwd` when given. Project skills show only once the agents scanned `cwd`.
+ * Without a checkout, an agent with no machine-wide list (Claude) uses its scan
+ * of `homeCwd`, minus the project skills that scan finds.
  */
 export function collectSkillRows(
   providers: ReadonlyArray<ServerProvider>,
   cwd: string | null,
+  homeCwd: string | null = null,
 ): ReadonlyArray<SkillRow> {
   const rows = new Map<
     string,
@@ -136,15 +139,16 @@ export function collectSkillRows(
   for (const provider of providers) {
     const agent = agents.get(provider.instanceId);
     if (agent === undefined) continue;
+    const scanCwd = cwd ?? (provider.skills.length === 0 ? homeCwd : null);
     const snapshot =
-      cwd === null
+      scanCwd === null
         ? undefined
-        : provider.workspaceSnapshots?.find((candidate) => candidate.cwd === cwd);
+        : provider.workspaceSnapshots?.find((candidate) => candidate.cwd === scanCwd);
     for (const skill of snapshot?.skills ?? provider.skills) {
       const key = skill.name.trim().toLowerCase();
       if (key.length === 0) continue;
       const group = skillGroup(skill);
-      if (group === "project" && snapshot === undefined) continue;
+      if (group === "project" && (snapshot === undefined || cwd === null)) continue;
       // Pi reports a synthetic `pi:skill:<name>` id instead of a file.
       const path = isFilePath(skill.path) ? skill.path : null;
       const existing = rows.get(key);

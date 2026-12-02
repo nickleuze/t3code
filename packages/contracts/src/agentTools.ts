@@ -224,6 +224,7 @@ export const AgentToolsList = Schema.Struct({
   skillLinks: Schema.optionalKey(Schema.Array(AgentToolsSkillLink)),
   agents: Schema.optionalKey(Schema.Array(AgentDefinition)),
   agentFolders: Schema.optionalKey(Schema.Array(AgentDefinitionFolder)),
+  homeDirectory: Schema.optionalKey(Schema.String),
 });
 export type AgentToolsList = typeof AgentToolsList.Type;
 

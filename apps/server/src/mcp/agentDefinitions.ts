@@ -197,16 +197,17 @@ export const toolsListExtras = Effect.fnUntraced(function* (input: {
   readonly providers: ReadonlyArray<ServerProvider>;
 }) {
   const path = yield* Path.Path;
-  const skillPaths = input.providers.flatMap((provider) =>
-    (
-      provider.workspaceSnapshots?.find((snapshot) => snapshot.cwd === input.cwd)?.skills ??
-      provider.skills
-    )
+  const home = NodeOS.homedir();
+  const skillPaths = input.providers.flatMap((provider) => {
+    // Claude lists no skills machine-wide. Without a project, its scan of home stands in.
+    const scanCwd = input.cwd ?? (provider.skills.length === 0 ? home : undefined);
+    const snapshot = provider.workspaceSnapshots?.find((candidate) => candidate.cwd === scanCwd);
+    return (snapshot?.skills ?? provider.skills)
       .map((skill) => skill.path)
-      .filter((skillPath) => path.isAbsolute(skillPath)),
-  );
+      .filter((skillPath) => path.isAbsolute(skillPath));
+  });
   const agentFolders = agentDefinitionFolders(path, {
-    home: NodeOS.homedir(),
+    home,
     env: process.env,
     cwd: input.cwd,
   });
@@ -214,5 +215,5 @@ export const toolsListExtras = Effect.fnUntraced(function* (input: {
     [resolveSkillLinks(skillPaths), listAgentDefinitions(agentFolders)],
     { concurrency: 2 },
   );
-  return { skillLinks, agents, agentFolders: [...agentFolders] };
+  return { skillLinks, agents, agentFolders: [...agentFolders], homeDirectory: home };
 });

@@ -211,7 +211,17 @@ function SkillsPanel({ tabs, target }: { tabs: ReactNode; target: ToolsTarget })
   const [refreshing, setRefreshing] = useState(false);
 
   const agents = skillAgents(providers);
-  const rows = collectSkillRows(providers, cwd);
+  const homeCwd = cwd === null ? (listed.data?.homeDirectory ?? null) : null;
+  // Claude scans skills only per folder, so without a project it scans home.
+  const scans = agents.flatMap((agent) => {
+    const scanCwd =
+      cwd ??
+      (providers.find((provider) => provider.instanceId === agent.instanceId)?.skills.length === 0
+        ? homeCwd
+        : null);
+    return scanCwd === null ? [] : [{ instanceId: agent.instanceId, cwd: scanCwd }];
+  });
+  const rows = collectSkillRows(providers, cwd, homeCwd);
   const links = new Map(
     (listed.data?.skillLinks ?? []).map((link) => [link.path, link.realPath] as const),
   );
@@ -227,16 +237,17 @@ function SkillsPanel({ tabs, target }: { tabs: ReactNode; target: ToolsTarget })
     await Promise.all(
       providers
         .filter((provider) => provider.enabled)
-        .map((provider) =>
-          refreshProviders({
+        .map((provider) => {
+          const scanCwd = scans.find((scan) => scan.instanceId === provider.instanceId)?.cwd;
+          return refreshProviders({
             environmentId,
             input: {
               instanceId: provider.instanceId,
-              ...(cwd === null ? {} : { cwd }),
+              ...(scanCwd === undefined ? {} : { cwd: scanCwd }),
               fresh: true,
             },
-          }),
-        ),
+          });
+        }),
     ).finally(() => setRefreshing(false));
   };
 
@@ -259,16 +270,14 @@ function SkillsPanel({ tabs, target }: { tabs: ReactNode; target: ToolsTarget })
 
   return (
     <>
-      {cwd === null
-        ? null
-        : agents.map((agent) => (
-            <WorkspaceSnapshotKeeper
-              key={agent.instanceId}
-              environmentId={environmentId}
-              cwd={cwd}
-              instanceId={agent.instanceId}
-            />
-          ))}
+      {scans.map((scan) => (
+        <WorkspaceSnapshotKeeper
+          key={`${scan.instanceId}:${scan.cwd}`}
+          environmentId={environmentId}
+          cwd={scan.cwd}
+          instanceId={scan.instanceId}
+        />
+      ))}
       <SettingsSection
         {...setting("tools-skills")}
         hideTitle
